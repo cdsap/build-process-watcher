@@ -393,3 +393,39 @@ jobs:
       - run: npm test -- --runInBand
       - name: Verify automatic installation and Action main/post delivery
         run: node scripts/verify-collector-comparison.mjs
+
+  local-mode-daemonitor:
+    name: Local Mode (default Daemonitor collector)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Start Build Process Watcher (default collector)
+        id: bpw
+        uses: ./
+        with:
+          remote_monitoring: 'false'
+          interval: '1'
+      - name: Verify default collector selected Daemonitor
+        run: |
+          test "${{ steps.bpw.outputs.collector }}" = "daemonitor"
+      - name: Run sample GradleDaemon JVM workload
+        run: |
+          cat <<'EOF' > /tmp/GradleDaemon.java
+          public class GradleDaemon {
+            public static void main(String[] args) throws Exception {
+              byte[][] buf = new byte[16][];
+              for (int i = 0; i < 40; i++) {
+                buf[i % 16] = new byte[1024 * 1024];
+                Thread.sleep(500);
+              }
+            }
+          }
+          EOF
+          javac /tmp/GradleDaemon.java
+          java -Xms64m -Xmx160m -cp /tmp GradleDaemon
+

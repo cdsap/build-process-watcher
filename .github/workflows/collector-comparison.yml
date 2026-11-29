@@ -82,6 +82,7 @@ jobs:
         env:
           BACKEND_URL: ${{ vars.BPW_BACKEND_URL }}
           FRONTEND_URL: ${{ vars.BPW_FRONTEND_URL }}
+          BPW_ARTIFACT_SUFFIX: -${{ matrix.collector }}
         with:
           collector: ${{ matrix.collector }}
           run_id: comparison-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.collector }}

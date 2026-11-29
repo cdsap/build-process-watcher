@@ -168,7 +168,8 @@ try {
       await delay(outage ? 6000 : 26000);
       const exit = await node(path.join(action, 'dist/cleanup.js'), action, postEnv, 'post.log');
       if (outage) {
-        assert.equal(exit, 1, fs.readFileSync(path.join(action, 'post.log'), 'utf8'));
+        assert.equal(exit, 0, fs.readFileSync(path.join(action, 'post.log'), 'utf8'));
+        assert.match(fs.readFileSync(path.join(action, 'post.log'), 'utf8'), /Daemonitor run will remain unfinished/);
         assert.equal(run.finished, false);
         const size = fs.statSync(path.join(run.stateDir, 'outbox.jsonl')).size;
         assert.ok(size > 0, 'Outage must leave durable uploads');

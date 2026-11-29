@@ -61,7 +61,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 | Input | Description | Default |
 | --- | --- | --- |
 | `collector` | `daemonitor` or `shell` collector | `daemonitor` on Linux x64/macOS; `shell` on other runners |
-| `daemonitor_bin_dir` | Optional directory containing both native Daemonitor executables; otherwise installed automatically with Homebrew | — |
+| `daemonitor_bin_dir` | Optional directory containing both native Daemonitor executables; otherwise downloaded automatically with SHA-256 verification | — |
 | `daemonitor_source_commit` | Verify a full source commit and binary hashes using `build-info.json` | — |
 | `remote_monitoring` | Enable live cloud dashboard (24-hour retention). Set `BACKEND_URL` / `FRONTEND_URL` env vars for custom hosts. | `false` |
 | `run_id` | Custom run identifier. | Auto-generated |
@@ -108,14 +108,12 @@ act -W .github/workflows/test-action-local.yml -j local-mode
 - **Backend:** Google Cloud Run (Go API, built with Bazel)
 - **Storage:** Firestore (24-hour TTL) + optional BigQuery finished-run export
 
+## Collector (Daemonitor)
+
+On Linux x64 and macOS, the Action defaults to **Daemonitor** and automatically downloads the verified 1.3.3 release archive (`daemonitor-cli` + `daemonitor-cored`) from GitHub Releases into the runner tool cache — no Homebrew or extra setup step required, including inside Docker container jobs. Windows and other architectures default to the shell collector; set `collector: shell` explicitly to use it on any runner, or pass `daemonitor_bin_dir` for preinstalled binaries.
+
+BPW retains authentication, local reports, backend uploads, and run completion: see [collector setup and compatibility](docs/testing/collector-comparison.md).
+
 ## License
 
 MIT
-
-### Compare collectors on the same build
-
-On Linux x64 and macOS, the Action uses Daemonitor by default and installs `cdsap/tap/daemonitor-cli` with Homebrew. No separate installation step or `daemonitor_bin_dir` input is needed. Windows and other runner architectures retain shell collection; set `collector: shell` explicitly to use it on any supported runner. Homebrew must be available on self-hosted runners, or supply preinstalled binaries through `daemonitor_bin_dir`.
-
-Daemonitor 1.3.3 and later 1.x releases are accepted. BPW retains authentication, local reports, backend uploads, and run completion: [collector setup and compatibility](docs/testing/collector-comparison.md).
-
-The manual **Compare BPW collectors** workflow resolves one workload commit and runs the same command in separate `shell` and `daemonitor` jobs. Each has its own run ID and artifacts. Remote monitoring and BigQuery export remain optional.

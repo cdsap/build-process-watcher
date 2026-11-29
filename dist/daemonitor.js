@@ -2,7 +2,7 @@
 /******/ 	"use strict";
 /******/ 	var __webpack_modules__ = ({
 
-/***/ 972:
+/***/ 931:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -41,14 +41,14 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const fs = __importStar(__nccwpck_require__(896));
-const daemonitor_1 = __nccwpck_require__(936);
+const daemonitor_1 = __nccwpck_require__(947);
 const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 (0, daemonitor_1.runDaemonitor)(config).catch(error => { console.error(error); process.exitCode = 1; });
 
 
 /***/ }),
 
-/***/ 936:
+/***/ 947:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -147,8 +147,11 @@ function encodeSnapshot(snapshot, startedAtMs, seen) {
         if (p.sampled_at_ms < startedAtMs)
             continue;
         const previous = seen.get(p.pid);
-        if (previous && previous.start !== p.start_time_ms)
-            throw new Error(`PID reuse cannot be represented in the BPW artifact: ${p.pid}`);
+        if (previous && previous.start !== p.start_time_ms) {
+            console.warn(`Daemonitor skipped reused PID ${p.pid} (start_time_ms changed from ${previous.start} to ${p.start_time_ms})`);
+            incomplete++;
+            continue;
+        }
         if (previous && p.sampled_at_ms <= previous.at)
             continue;
         seen.set(p.pid, { start: p.start_time_ms, at: p.sampled_at_ms });
@@ -298,7 +301,7 @@ function outboxLine(file, offset) {
         fs.closeSync(fd);
     }
 }
-async function flushOutbox(config, timeoutMs = 15000, transport = new BackendTransport(config)) {
+async function flushOutbox(config, timeoutMs = 15000, transport = new BackendTransport(config), retryDelayMs = 250) {
     if (!config.backendUrl)
         return true;
     const progress = path.join(config.stateDir, 'progress.json');
@@ -306,15 +309,24 @@ async function flushOutbox(config, timeoutMs = 15000, transport = new BackendTra
     const previous = fs.existsSync(progress) ? read(progress) : { offset: 0 };
     let offset = previous.offset;
     const deadline = Date.now() + timeoutMs;
+    let consecutiveFailures = 0;
     while (Date.now() < deadline) {
         const item = outboxLine(file, offset);
         if (!item)
             return !fs.existsSync(file) || fs.statSync(file).size === offset;
         try {
             await transport.send(item.payload);
+            consecutiveFailures = 0;
         }
         catch (error) {
             const message = error instanceof Error ? error.message : 'Metric upload failed';
+            consecutiveFailures += 1;
+            const permanentClientError = /HTTP 4(?!01|29)\d\d/.test(message);
+            const backoff = retryDelayMs * Math.pow(2, consecutiveFailures - 1);
+            if (!permanentClientError && consecutiveFailures < 3 && Date.now() + backoff < deadline) {
+                await pause(backoff);
+                continue;
+            }
             if (previous.offset !== offset || previous.last_error !== message) {
                 console.error(`Daemonitor upload failed at outbox byte ${offset}: ${message}`);
             }
@@ -637,7 +649,7 @@ module.exports = require("readline");
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	// This entry module is referenced by other modules so it can't be inlined
-/******/ 	var __webpack_exports__ = __nccwpck_require__(972);
+/******/ 	var __webpack_exports__ = __nccwpck_require__(931);
 /******/ 	module.exports = __webpack_exports__;
 /******/
 /******/ })()

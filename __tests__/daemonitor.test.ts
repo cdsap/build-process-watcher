@@ -59,16 +59,30 @@ describe('Daemonitor delivery', () => {
     const spool = path.join(directory, 'outbox.jsonl');
     fs.writeFileSync(spool, payloads.map(p => JSON.stringify(p) + '\n').join(''));
     const transport = new BackendTransport(config);
-    const send = jest.spyOn(transport, 'send').mockResolvedValueOnce().mockRejectedValueOnce(new Error('offline'));
-    expect(await flushOutbox(config, 1000, transport)).toBe(false);
+    const send = jest.spyOn(transport, 'send')
+      .mockResolvedValueOnce()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'));
+    expect(await flushOutbox(config, 1000, transport, 1)).toBe(false);
     const acknowledged = JSON.parse(fs.readFileSync(path.join(directory, 'progress.json'), 'utf8')).offset;
     expect(acknowledged).toBe(Buffer.byteLength(JSON.stringify(payloads[0]) + '\n'));
     expect(JSON.parse(fs.readFileSync(path.join(directory, 'progress.json'), 'utf8')).last_error).toBe('offline');
     send.mockResolvedValue(undefined);
-    expect(await flushOutbox(config, 1000, transport)).toBe(true);
-    expect(send.mock.calls.map(c => c[0])).toEqual([payloads[0], payloads[1], payloads[1]]);
+    expect(await flushOutbox(config, 1000, transport, 1)).toBe(true);
+    expect(send.mock.calls.map(c => c[0])).toEqual([payloads[0], payloads[1], payloads[1], payloads[1], payloads[1]]);
     expect(JSON.parse(fs.readFileSync(path.join(directory, 'progress.json'), 'utf8')).offset).toBe(fs.statSync(spool).size);
     expect(JSON.parse(fs.readFileSync(path.join(directory, 'progress.json'), 'utf8')).last_error).toBeUndefined();
+  });
+  it('retries a transient single upload failure within the same flush window', async () => {
+    const payload = { run_id: config.runId, data: 'transient' };
+    fs.writeFileSync(path.join(directory, 'outbox.jsonl'), JSON.stringify(payload) + '\n');
+    const transport = new BackendTransport(config);
+    const send = jest.spyOn(transport, 'send')
+      .mockRejectedValueOnce(new Error('Metric ingest HTTP 503'))
+      .mockResolvedValueOnce();
+    expect(await flushOutbox(config, 1000, transport, 1)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
   });
   it('never acknowledges a partial final spool line', async () => {
     fs.writeFileSync(path.join(directory, 'outbox.jsonl'), '{"run_id":');
@@ -91,11 +105,19 @@ describe('Daemonitor BPW mapping', () => {
     expect(result.lines).toEqual([]);
     expect(result.incomplete).toBe(1);
   });
-  it('does not merge reused PIDs or duplicate observations', () => {
-    const seen = new Map();
-    expect(encodeSnapshot({ processes: [sample()] }, 1000, seen).lines).toHaveLength(1);
-    expect(encodeSnapshot({ processes: [sample()] }, 1000, seen).lines).toHaveLength(0);
-    expect(() => encodeSnapshot({ processes: [sample({ start_time_ms: 2000, sampled_at_ms: 7000 })] }, 1000, seen)).toThrow(/PID reuse/);
+  it('skips reused PIDs and duplicate observations without aborting collection', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const seen = new Map();
+      expect(encodeSnapshot({ processes: [sample()] }, 1000, seen).lines).toHaveLength(1);
+      expect(encodeSnapshot({ processes: [sample()] }, 1000, seen).lines).toHaveLength(0);
+      const reused = encodeSnapshot({ processes: [sample({ start_time_ms: 2000, sampled_at_ms: 7000 })] }, 1000, seen);
+      expect(reused.lines).toEqual([]);
+      expect(reused.incomplete).toBe(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/reused PID 42/));
+    } finally {
+      warn.mockRestore();
+    }
   });
   it('does not include wrappers/Bazel or pre-run samples', () => {
     expect(encodeSnapshot({ processes: [sample({ type: 'BAZEL_SERVER' }), sample({ sampled_at_ms: 900 })] }, 1000, new Map()).lines).toEqual([]);

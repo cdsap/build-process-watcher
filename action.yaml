@@ -7,7 +7,7 @@ inputs:
     description: 'Metric collector: daemonitor (default on Linux x64 and macOS) or shell (default on other runners)'
     required: false
   daemonitor_bin_dir:
-    description: 'Optional preinstalled daemonitor-cli and daemonitor-cored directory; otherwise the Action installs them with Homebrew'
+    description: 'Optional preinstalled daemonitor-cli and daemonitor-cored directory; otherwise the Action downloads and verifies the pinned release archive'
     required: false
   daemonitor_source_commit:
     description: 'Optional full source commit; verifies both binaries against build-info.json in daemonitor_bin_dir'

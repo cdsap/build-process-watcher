@@ -52,7 +52,11 @@ export function encodeSnapshot(snapshot: NativeSnapshot, startedAtMs: number, se
         if (![p.pid, p.start_time_ms, p.sampled_at_ms].every(v => Number.isSafeInteger(v) && v > 0)) throw new Error('Invalid Daemonitor process identity');
         if (p.sampled_at_ms < startedAtMs) continue;
         const previous = seen.get(p.pid);
-        if (previous && previous.start !== p.start_time_ms) throw new Error(`PID reuse cannot be represented in the BPW artifact: ${p.pid}`);
+        if (previous && previous.start !== p.start_time_ms) {
+            console.warn(`Daemonitor skipped reused PID ${p.pid} (start_time_ms changed from ${previous.start} to ${p.start_time_ms})`);
+            incomplete++;
+            continue;
+        }
         if (previous && p.sampled_at_ms <= previous.at) continue;
         seen.set(p.pid, { start: p.start_time_ms, at: p.sampled_at_ms });
         const rss = numeric(p.resident_bytes) ? p.resident_bytes / 1048576 : p.rss_memory_mb;
@@ -182,19 +186,29 @@ function outboxLine(file: string, offset: number): { payload: unknown; next: num
         }
     } finally { fs.closeSync(fd); }
 }
-export async function flushOutbox(config: DaemonitorConfig, timeoutMs = 15000, transport = new BackendTransport(config)): Promise<boolean> {
+export async function flushOutbox(config: DaemonitorConfig, timeoutMs = 15000, transport = new BackendTransport(config), retryDelayMs = 250): Promise<boolean> {
     if (!config.backendUrl) return true;
     const progress = path.join(config.stateDir, 'progress.json');
     const file = path.join(config.stateDir, 'outbox.jsonl');
     const previous = fs.existsSync(progress) ? read<{ offset: number; last_error?: string }>(progress) : { offset: 0 };
     let offset = previous.offset;
     const deadline = Date.now() + timeoutMs;
+    let consecutiveFailures = 0;
     while (Date.now() < deadline) {
         const item = outboxLine(file, offset);
         if (!item) return !fs.existsSync(file) || fs.statSync(file).size === offset;
-        try { await transport.send(item.payload); }
-        catch (error) {
+        try {
+            await transport.send(item.payload);
+            consecutiveFailures = 0;
+        } catch (error) {
             const message = error instanceof Error ? error.message : 'Metric upload failed';
+            consecutiveFailures += 1;
+            const permanentClientError = /HTTP 4(?!01|29)\d\d/.test(message);
+            const backoff = retryDelayMs * Math.pow(2, consecutiveFailures - 1);
+            if (!permanentClientError && consecutiveFailures < 3 && Date.now() + backoff < deadline) {
+                await pause(backoff);
+                continue;
+            }
             if (previous.offset !== offset || previous.last_error !== message) {
                 console.error(`Daemonitor upload failed at outbox byte ${offset}: ${message}`);
             }

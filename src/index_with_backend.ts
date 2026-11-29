@@ -155,8 +155,6 @@ async function run() {
     core.setOutput('freshness_diagnostics', freshnessDiagnostics.toString());
 
     core.setOutput('collector', collector.kind);
-    core.saveState('collector', collector.kind);
-    core.exportVariable('BPW_COLLECTOR', collector.kind);
 
     if (collector.kind === 'daemonitor') {
       const sourceCommit = core.getInput('daemonitor_source_commit') || undefined;
@@ -167,12 +165,17 @@ async function run() {
         backendUrl: useBackend ? backendUrl : '', exportToBigquery, predictionMode, predictionTarget, predictionThrottleS, freshnessDiagnostics,
         sourceCommit,
       }, path.join(__dirname, 'daemonitor.js'));
+      core.saveState('collector', collector.kind);
+      core.exportVariable('BPW_COLLECTOR', collector.kind);
       core.saveState('daemonitor_state_dir', stateDir);
       core.exportVariable('BPW_DAEMONITOR_STATE_DIR', stateDir);
       core.info(`Daemonitor collection started for ${runId}`);
       if (enableBackend && frontendUrl) core.info(`Dashboard: ${frontendUrl}`);
       return;
     }
+
+    core.saveState('collector', collector.kind);
+    core.exportVariable('BPW_COLLECTOR', collector.kind);
 
     // Always show the dashboard URL when remote monitoring is enabled (regardless of debug mode)
     if (enableBackend && frontendUrl) {
