@@ -54,10 +54,17 @@ export function parseProcessInfo(content: string): Record<string, { name: string
 }
 
 /**
+ * Derive the sidecar .process_info path for any log filename (whether or not it ends in .log).
+ */
+export function resolveProcessInfoPath(logFile: string): string {
+    return logFile.endsWith('.log') ? `${logFile.slice(0, -4)}.process_info` : `${logFile}.process_info`;
+}
+
+/**
  * Load process info (including vm_flags) from .process_info file.
  */
 export function loadProcessInfoFromFile(logFile: string): Record<string, { name: string; vm_flags: string[] }> {
-    const processInfoPath = logFile.replace(/\.log$/, '.process_info');
+    const processInfoPath = resolveProcessInfoPath(logFile);
     if (!fs.existsSync(processInfoPath)) return {};
     try {
         return parseProcessInfo(fs.readFileSync(processInfoPath, 'utf8'));

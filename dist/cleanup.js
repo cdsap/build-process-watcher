@@ -214204,7 +214204,7 @@ function cleanupWorkspaceLeftovers(logFile, debugMode) {
     });
     if (logFile && defaultLogFile) {
         removeIfExists(logFile, debugMode);
-        removeIfExists(logFile.replace(/\.log$/, '.process_info'), debugMode);
+        removeIfExists((0, report_1.resolveProcessInfoPath)(logFile), debugMode);
         removeIfExists(logFile + '.measurements.jsonl', debugMode);
     }
     if (workspaceDir && runId && defaultLogFile) {
@@ -214523,7 +214523,7 @@ async function run() {
             [
                 ...collectorArtifacts,
                 logFile,
-                logFile.replace(/\.log$/, '.process_info'),
+                (0, report_1.resolveProcessInfoPath)(logFile),
                 logFile + '.measurements.jsonl',
                 path.join(outputDir, memorySvgFile),
                 path.join(outputDir, gcSvgFile),
@@ -214931,6 +214931,32 @@ function artifactSummary(name, files) {
 /***/ }),
 
 /***/ 25947:
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.stopDaemonitor = exports.startDaemonitor = exports.runDaemonitor = exports.nativeRequest = exports.flushOutbox = exports.daemonitorArtifacts = exports.BackendTransport = exports.vmFlags = exports.resolveCollector = exports.metricRequests = exports.encodeSnapshot = exports.DAEMONITOR_HEADER = void 0;
+var daemonitor_codec_1 = __nccwpck_require__(68374);
+Object.defineProperty(exports, "DAEMONITOR_HEADER", ({ enumerable: true, get: function () { return daemonitor_codec_1.DAEMONITOR_HEADER; } }));
+Object.defineProperty(exports, "encodeSnapshot", ({ enumerable: true, get: function () { return daemonitor_codec_1.encodeSnapshot; } }));
+Object.defineProperty(exports, "metricRequests", ({ enumerable: true, get: function () { return daemonitor_codec_1.metricRequests; } }));
+Object.defineProperty(exports, "resolveCollector", ({ enumerable: true, get: function () { return daemonitor_codec_1.resolveCollector; } }));
+Object.defineProperty(exports, "vmFlags", ({ enumerable: true, get: function () { return daemonitor_codec_1.vmFlags; } }));
+var daemonitor_outbox_1 = __nccwpck_require__(831);
+Object.defineProperty(exports, "BackendTransport", ({ enumerable: true, get: function () { return daemonitor_outbox_1.BackendTransport; } }));
+Object.defineProperty(exports, "daemonitorArtifacts", ({ enumerable: true, get: function () { return daemonitor_outbox_1.daemonitorArtifacts; } }));
+Object.defineProperty(exports, "flushOutbox", ({ enumerable: true, get: function () { return daemonitor_outbox_1.flushOutbox; } }));
+var daemonitor_runner_1 = __nccwpck_require__(80724);
+Object.defineProperty(exports, "nativeRequest", ({ enumerable: true, get: function () { return daemonitor_runner_1.nativeRequest; } }));
+Object.defineProperty(exports, "runDaemonitor", ({ enumerable: true, get: function () { return daemonitor_runner_1.runDaemonitor; } }));
+Object.defineProperty(exports, "startDaemonitor", ({ enumerable: true, get: function () { return daemonitor_runner_1.startDaemonitor; } }));
+Object.defineProperty(exports, "stopDaemonitor", ({ enumerable: true, get: function () { return daemonitor_runner_1.stopDaemonitor; } }));
+
+
+/***/ }),
+
+/***/ 68374:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 "use strict";
@@ -214969,30 +214995,24 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.BackendTransport = exports.DAEMONITOR_HEADER = void 0;
+exports.isNonNegativeNumber = exports.NATIVE_PROCESS_NAMES = exports.DAEMONITOR_HEADER = void 0;
 exports.resolveCollector = resolveCollector;
 exports.encodeSnapshot = encodeSnapshot;
 exports.metricRequests = metricRequests;
 exports.vmFlags = vmFlags;
-exports.daemonitorArtifacts = daemonitorArtifacts;
-exports.nativeRequest = nativeRequest;
-exports.flushOutbox = flushOutbox;
-exports.startDaemonitor = startDaemonitor;
-exports.stopDaemonitor = stopDaemonitor;
-exports.runDaemonitor = runDaemonitor;
 const fs = __importStar(__nccwpck_require__(79896));
 const path = __importStar(__nccwpck_require__(16928));
-const os = __importStar(__nccwpck_require__(70857));
-const http = __importStar(__nccwpck_require__(58611));
-const crypto_1 = __nccwpck_require__(76982);
-const child_process_1 = __nccwpck_require__(35317);
-const readline_1 = __nccwpck_require__(23785);
 exports.DAEMONITOR_HEADER = 'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB | GC_Time_S | JIT_Compiled | JIT_Failed | JIT_Invalid | JIT_Time_S | Classes_Loaded | Classes_Unloaded | Class_Time_S';
-const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-const numeric = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
-const metricTime = (value) => numeric(value) && Number.isSafeInteger(value) && value > 0;
-const names = { GRADLE_DAEMON: 'GradleDaemon', KOTLIN_DAEMON: 'KotlinCompileDaemon',
-    GRADLE_WORKER: 'GradleWorkerMain', TEST_WORKER: 'GradleWorkerMain', UNKNOWN_GRADLE_WORKER: 'GradleWorkerMain' };
+exports.NATIVE_PROCESS_NAMES = {
+    GRADLE_DAEMON: 'GradleDaemon',
+    KOTLIN_DAEMON: 'KotlinCompileDaemon',
+    GRADLE_WORKER: 'GradleWorkerMain',
+    TEST_WORKER: 'GradleWorkerMain',
+    UNKNOWN_GRADLE_WORKER: 'GradleWorkerMain',
+};
+const isNonNegativeNumber = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+exports.isNonNegativeNumber = isNonNegativeNumber;
+const isMetricTimestamp = (value) => (0, exports.isNonNegativeNumber)(value) && Number.isSafeInteger(value) && value > 0;
 function resolveCollector(value, binDir, platform = process.platform, arch = process.arch) {
     if (!value) {
         const nativeSupported = (platform === 'linux' && arch === 'x64') ||
@@ -215003,13 +215023,15 @@ function resolveCollector(value, binDir, platform = process.platform, arch = pro
         return { kind: 'shell' };
     if (value !== 'daemonitor')
         throw new Error('collector must be shell or daemonitor');
-    if (platform !== 'linux' && platform !== 'darwin')
+    if (platform !== 'linux' && platform !== 'darwin') {
         throw new Error('The Daemonitor BPW collector currently supports Linux and macOS');
+    }
     if (!binDir)
         return { kind: 'daemonitor' };
     const absolute = path.resolve(binDir);
-    for (const file of ['daemonitor-cli', 'daemonitor-cored'])
+    for (const file of ['daemonitor-cli', 'daemonitor-cored']) {
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
+    }
     return { kind: 'daemonitor', binDir: absolute };
 }
 function encodeSnapshot(snapshot, startedAtMs, seen) {
@@ -215022,11 +215044,12 @@ function encodeSnapshot(snapshot, startedAtMs, seen) {
     if (!Array.isArray(snapshot.processes))
         throw new Error('Invalid Daemonitor snapshot');
     for (const p of snapshot.processes) {
-        const name = names[p.type];
+        const name = exports.NATIVE_PROCESS_NAMES[p.type];
         if (!name)
             continue;
-        if (![p.pid, p.start_time_ms, p.sampled_at_ms].every(v => Number.isSafeInteger(v) && v > 0))
+        if (![p.pid, p.start_time_ms, p.sampled_at_ms].every(v => Number.isSafeInteger(v) && v > 0)) {
             throw new Error('Invalid Daemonitor process identity');
+        }
         if (p.sampled_at_ms < startedAtMs)
             continue;
         const previous = seen.get(p.pid);
@@ -215038,43 +215061,75 @@ function encodeSnapshot(snapshot, startedAtMs, seen) {
         if (previous && p.sampled_at_ms <= previous.at)
             continue;
         seen.set(p.pid, { start: p.start_time_ms, at: p.sampled_at_ms });
-        const rss = numeric(p.resident_bytes) ? p.resident_bytes / 1048576 : p.rss_memory_mb;
+        const rss = (0, exports.isNonNegativeNumber)(p.resident_bytes) ? p.resident_bytes / 1048576 : p.rss_memory_mb;
         // The current backend requires numeric heap. Keep pending/unavailable rows in raw capture only.
-        if (!p.heap_available || ![p.heap_used_mb, p.heap_committed_mb, rss].every(numeric)) {
+        if (!p.heap_available || ![p.heap_used_mb, p.heap_committed_mb, rss].every(exports.isNonNegativeNumber)) {
             incomplete++;
             continue;
         }
         const seconds = Math.floor((p.sampled_at_ms - startedAtMs) / 1000);
-        const elapsed = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(v => String(v).padStart(2, '0')).join(':');
-        const mem = (v) => numeric(v) ? `${v.toFixed(1)}MB` : 'N/A';
-        const opt = (v) => numeric(v) ? String(v) : 'N/A';
-        const gc = numeric(p.young_gc_time_seconds) && numeric(p.full_gc_time_seconds)
-            ? `${(p.young_gc_time_seconds + p.full_gc_time_seconds).toFixed(3)}s` : 'N/A';
-        lines.push([elapsed, p.pid, name, mem(p.heap_used_mb), mem(p.heap_committed_mb), mem(rss), gc,
-            opt((_a = p.jit) === null || _a === void 0 ? void 0 : _a.compiled_count), opt((_b = p.jit) === null || _b === void 0 ? void 0 : _b.failed_count), opt((_c = p.jit) === null || _c === void 0 ? void 0 : _c.invalid_count), opt((_d = p.jit) === null || _d === void 0 ? void 0 : _d.compilation_time_seconds),
-            opt((_e = p.classes) === null || _e === void 0 ? void 0 : _e.loaded), opt((_f = p.classes) === null || _f === void 0 ? void 0 : _f.unloaded_total), opt((_g = p.classes) === null || _g === void 0 ? void 0 : _g.time_seconds)].join(' | '));
+        const elapsed = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+            .map(v => String(v).padStart(2, '0'))
+            .join(':');
+        const mem = (v) => ((0, exports.isNonNegativeNumber)(v) ? `${v.toFixed(1)}MB` : 'N/A');
+        const opt = (v) => ((0, exports.isNonNegativeNumber)(v) ? String(v) : 'N/A');
+        const gcSeconds = (0, exports.isNonNegativeNumber)(p.young_gc_time_seconds) && (0, exports.isNonNegativeNumber)(p.full_gc_time_seconds)
+            ? p.young_gc_time_seconds + p.full_gc_time_seconds
+            : (0, exports.isNonNegativeNumber)(p.total_gc_time_seconds)
+                ? p.total_gc_time_seconds
+                : null;
+        const gc = gcSeconds !== null ? `${gcSeconds.toFixed(3)}s` : 'N/A';
+        lines.push([
+            elapsed,
+            p.pid,
+            name,
+            mem(p.heap_used_mb),
+            mem(p.heap_committed_mb),
+            mem(rss),
+            gc,
+            opt((_a = p.jit) === null || _a === void 0 ? void 0 : _a.compiled_count),
+            opt((_b = p.jit) === null || _b === void 0 ? void 0 : _b.failed_count),
+            opt((_c = p.jit) === null || _c === void 0 ? void 0 : _c.invalid_count),
+            opt((_d = p.jit) === null || _d === void 0 ? void 0 : _d.compilation_time_seconds),
+            opt((_e = p.classes) === null || _e === void 0 ? void 0 : _e.loaded),
+            opt((_f = p.classes) === null || _f === void 0 ? void 0 : _f.unloaded_total),
+            opt((_g = p.classes) === null || _g === void 0 ? void 0 : _g.time_seconds),
+        ].join(' | '));
         const times = p.jvm_sampled_at_ms;
-        measurements.push({ process_start_time_ms: p.start_time_ms,
-            ...(metricTime(times === null || times === void 0 ? void 0 : times.jit) ? { jit_sampled_at_ms: times.jit } : {}),
-            ...(metricTime(times === null || times === void 0 ? void 0 : times.classes) ? { classes_sampled_at_ms: times.classes } : {}) });
+        measurements.push({
+            process_start_time_ms: p.start_time_ms,
+            ...(isMetricTimestamp(times === null || times === void 0 ? void 0 : times.jit) ? { jit_sampled_at_ms: times.jit } : {}),
+            ...(isMetricTimestamp(times === null || times === void 0 ? void 0 : times.classes) ? { classes_sampled_at_ms: times.classes } : {}),
+        });
     }
     return { lines, incomplete, measurements };
 }
 function metricRequests(runId, lines, freshness, measurements) {
     if (!lines.length)
         return [];
-    if (measurements && measurements.length !== lines.length)
+    if (measurements && measurements.length !== lines.length) {
         throw new Error('Metric measurement count must match sample count');
+    }
     if (!freshness && !measurements)
         return [{ run_id: runId, data: lines.join('\n') }];
-    // The backend accepts freshness metadata for exactly one sample per request.
+    // The backend accepts freshness and measurement metadata for one sample per request.
     return lines.map((data, index) => {
         var _a;
         const sequence = ((_a = freshness === null || freshness === void 0 ? void 0 : freshness.sequence) !== null && _a !== void 0 ? _a : 0) + index + 1;
-        return { run_id: runId, data,
+        return {
+            run_id: runId,
+            data,
             ...(measurements ? { metric_measurements: measurements[index] } : {}),
-            ...(freshness ? { freshness: { sample_id: `${freshness.startedAtMs}-${sequence}`,
-                    sequence, collected_at_unix_ms: freshness.collectedAtMs } } : {}) };
+            ...(freshness
+                ? {
+                    freshness: {
+                        sample_id: `${freshness.startedAtMs}-${sequence}`,
+                        sequence,
+                        collected_at_unix_ms: freshness.collectedAtMs,
+                    },
+                }
+                : {}),
+        };
     });
 }
 function vmFlags(metadata) {
@@ -215083,42 +215138,77 @@ function vmFlags(metadata) {
     return Object.entries(metadata.flags).flatMap(([name, flag]) => {
         if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name))
             return [];
-        if (flag.type === 'bool' && ['true', 'false'].includes(flag.value))
+        if (flag.type === 'bool' && ['true', 'false'].includes(flag.value)) {
             return [`-XX:${flag.value === 'true' ? '+' : '-'}${name}`];
-        if (flag.type !== 'bool' && flag.type !== 'ccstr' && /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(flag.value))
+        }
+        if (flag.type !== 'bool' &&
+            flag.type !== 'ccstr' &&
+            /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(flag.value)) {
             return [`-XX:${name}=${flag.value}`];
+        }
         return [];
     });
 }
-const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-function write(file, value) {
+
+
+/***/ }),
+
+/***/ 831:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.BackendTransport = exports.readJson = void 0;
+exports.writeJsonAtomic = writeJsonAtomic;
+exports.daemonitorArtifacts = daemonitorArtifacts;
+exports.flushOutbox = flushOutbox;
+const fs = __importStar(__nccwpck_require__(79896));
+const path = __importStar(__nccwpck_require__(16928));
+const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const PROGRESS_CHECKPOINT_INTERVAL = 20;
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+exports.readJson = readJson;
+function writeJsonAtomic(file, value) {
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
 }
 function daemonitorArtifacts(config) {
-    return ['collector.json', 'raw.jsonl', 'metadata.jsonl', 'outbox.jsonl', 'progress.json', 'done.json', 'monitor.log'].map(p => path.join(config.stateDir, p));
-}
-function nativeRequest(socketPath, route) {
-    return new Promise((resolve, reject) => {
-        const request = http.get({ socketPath, path: route, timeout: 5000 }, response => {
-            let body = '';
-            response.on('data', data => { body += data; if (body.length > 2 * 1024 * 1024)
-                request.destroy(new Error('Daemonitor response too large')); });
-            response.on('error', reject);
-            response.on('end', () => {
-                try {
-                    if (response.statusCode !== 200)
-                        throw new Error(`Daemonitor HTTP ${response.statusCode}`);
-                    resolve(JSON.parse(body));
-                }
-                catch (error) {
-                    reject(error);
-                }
-            });
-        });
-        request.on('timeout', () => request.destroy(new Error('Daemonitor request timed out')));
-        request.on('error', reject);
-    });
+    return ['collector.json', 'raw.jsonl', 'metadata.jsonl', 'outbox.jsonl', 'progress.json', 'done.json', 'monitor.log']
+        .map(p => path.join(config.stateDir, p));
 }
 class BackendTransport {
     constructor(config) {
@@ -215137,7 +215227,7 @@ class BackendTransport {
         const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(5000) });
         if (!response.ok)
             throw new Error(`Run authentication HTTP ${response.status}`);
-        const auth = await response.json();
+        const auth = (await response.json());
         if (!auth.token)
             throw new Error('Run authentication returned no token');
         this.token = auth.token;
@@ -215147,8 +215237,10 @@ class BackendTransport {
             if (!this.token)
                 await this.authenticate();
             const response = await fetch(`${this.config.backendUrl.replace(/\/$/, '')}/ingest`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
-                body: JSON.stringify(payload), signal: AbortSignal.timeout(5000),
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(5000),
             });
             if (response.ok)
                 return;
@@ -215175,8 +215267,9 @@ function outboxLine(file, offset) {
                 return; // A partial final line is never acknowledged.
             const newline = buffer.subarray(0, size).indexOf(10);
             chunks.push(buffer.subarray(0, newline < 0 ? size : newline));
-            if (newline >= 0)
+            if (newline >= 0) {
                 return { payload: JSON.parse(Buffer.concat(chunks).toString('utf8')), next: position + newline + 1 };
+            }
             position += size;
         }
     }
@@ -215189,63 +215282,189 @@ async function flushOutbox(config, timeoutMs = 15000, transport = new BackendTra
         return true;
     const progress = path.join(config.stateDir, 'progress.json');
     const file = path.join(config.stateDir, 'outbox.jsonl');
-    const previous = fs.existsSync(progress) ? read(progress) : { offset: 0 };
+    const previous = fs.existsSync(progress) ? (0, exports.readJson)(progress) : { offset: 0 };
     let offset = previous.offset;
+    let persistedOffset = previous.offset;
+    let persistedError = previous.last_error;
+    let sentSinceCheckpoint = 0;
     const deadline = Date.now() + timeoutMs;
     let consecutiveFailures = 0;
-    while (Date.now() < deadline) {
-        const item = outboxLine(file, offset);
-        if (!item)
-            return !fs.existsSync(file) || fs.statSync(file).size === offset;
-        try {
-            await transport.send(item.payload);
-            consecutiveFailures = 0;
+    const persistSuccess = () => {
+        if (offset !== persistedOffset || persistedError !== undefined) {
+            writeJsonAtomic(progress, { offset });
+            persistedOffset = offset;
+            persistedError = undefined;
+            sentSinceCheckpoint = 0;
         }
-        catch (error) {
-            const message = error instanceof Error ? error.message : 'Metric upload failed';
-            consecutiveFailures += 1;
-            const permanentClientError = /HTTP 4(?!01|29)\d\d/.test(message);
-            const backoff = retryDelayMs * Math.pow(2, consecutiveFailures - 1);
-            if (!permanentClientError && consecutiveFailures < 3 && Date.now() + backoff < deadline) {
-                await pause(backoff);
-                continue;
+    };
+    try {
+        while (Date.now() < deadline) {
+            const item = outboxLine(file, offset);
+            if (!item) {
+                persistSuccess();
+                return !fs.existsSync(file) || fs.statSync(file).size === offset;
             }
-            if (previous.offset !== offset || previous.last_error !== message) {
-                console.error(`Daemonitor upload failed at outbox byte ${offset}: ${message}`);
+            try {
+                await transport.send(item.payload);
+                consecutiveFailures = 0;
             }
-            write(progress, { offset, last_error: message });
-            return false;
+            catch (error) {
+                const message = error instanceof Error ? error.message : 'Metric upload failed';
+                consecutiveFailures += 1;
+                const permanentClientError = /HTTP 4(?!01|29)\d\d/.test(message);
+                const backoff = retryDelayMs * Math.pow(2, consecutiveFailures - 1);
+                if (!permanentClientError && consecutiveFailures < 3 && Date.now() + backoff < deadline) {
+                    await pause(backoff);
+                    continue;
+                }
+                if (persistedOffset !== offset || persistedError !== message) {
+                    console.error(`Daemonitor upload failed at outbox byte ${offset}: ${message}`);
+                }
+                writeJsonAtomic(progress, { offset, last_error: message });
+                persistedOffset = offset;
+                persistedError = message;
+                return false;
+            }
+            offset = item.next;
+            sentSinceCheckpoint += 1;
+            if (sentSinceCheckpoint >= PROGRESS_CHECKPOINT_INTERVAL) {
+                persistSuccess();
+            }
         }
-        offset = item.next;
-        write(progress, { offset });
+        persistSuccess();
+        return !fs.existsSync(file) || fs.statSync(file).size === offset;
     }
-    return !fs.existsSync(file) || fs.statSync(file).size === offset;
+    finally {
+        if (offset !== persistedOffset) {
+            writeJsonAtomic(progress, persistedError ? { offset, last_error: persistedError } : { offset });
+        }
+    }
+}
+
+
+/***/ }),
+
+/***/ 80724:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.nativeRequest = nativeRequest;
+exports.startDaemonitor = startDaemonitor;
+exports.stopDaemonitor = stopDaemonitor;
+exports.runDaemonitor = runDaemonitor;
+const fs = __importStar(__nccwpck_require__(79896));
+const http = __importStar(__nccwpck_require__(58611));
+const os = __importStar(__nccwpck_require__(70857));
+const path = __importStar(__nccwpck_require__(16928));
+const crypto_1 = __nccwpck_require__(76982);
+const child_process_1 = __nccwpck_require__(35317);
+const readline_1 = __nccwpck_require__(23785);
+const daemonitor_codec_1 = __nccwpck_require__(68374);
+const daemonitor_outbox_1 = __nccwpck_require__(831);
+const report_1 = __nccwpck_require__(47185);
+const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const MAX_FLAG_FETCH_ATTEMPTS = 5;
+function nativeRequest(socketPath, route) {
+    return new Promise((resolve, reject) => {
+        const request = http.get({ socketPath, path: route, timeout: 5000 }, response => {
+            let body = '';
+            response.on('data', data => {
+                body += data;
+                if (body.length > 2 * 1024 * 1024)
+                    request.destroy(new Error('Daemonitor response too large'));
+            });
+            response.on('error', reject);
+            response.on('end', () => {
+                try {
+                    if (response.statusCode !== 200)
+                        throw new Error(`Daemonitor HTTP ${response.statusCode}`);
+                    resolve(JSON.parse(body));
+                }
+                catch (error) {
+                    reject(error);
+                }
+            });
+        });
+        request.on('timeout', () => request.destroy(new Error('Daemonitor request timed out')));
+        request.on('error', reject);
+    });
 }
 async function startDaemonitor(config, entry) {
     var _a, _b;
-    if (!numeric(config.interval) || config.interval <= 0)
+    if (!(0, daemonitor_codec_1.isNonNegativeNumber)(config.interval) || config.interval <= 0)
         throw new Error('interval must be positive');
-    const binaryHashes = Object.fromEntries(['daemonitor-cli', 'daemonitor-cored'].map(name => [name,
-        (0, crypto_1.createHash)('sha256').update(fs.readFileSync(path.join(config.binDir, name))).digest('hex')]));
+    const binaryHashes = Object.fromEntries(['daemonitor-cli', 'daemonitor-cored'].map(name => [
+        name,
+        (0, crypto_1.createHash)('sha256').update(fs.readFileSync(path.join(config.binDir, name))).digest('hex'),
+    ]));
     if (config.sourceCommit) {
-        const info = read(path.join(config.binDir, 'build-info.json'));
-        if (!/^[a-f0-9]{40}$/.test(config.sourceCommit) || info.source_commit !== config.sourceCommit ||
-            !Object.entries(binaryHashes).every(([name, hash]) => info.binary_sha256[name] === hash))
+        const info = (0, daemonitor_outbox_1.readJson)(path.join(config.binDir, 'build-info.json'));
+        if (!/^[a-f0-9]{40}$/.test(config.sourceCommit) ||
+            info.source_commit !== config.sourceCommit ||
+            !Object.entries(binaryHashes).every(([name, hash]) => info.binary_sha256[name] === hash)) {
             throw new Error('Daemonitor source commit / binary hashes do not match build-info.json');
+        }
     }
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bpw-dm-'));
     fs.chmodSync(stateDir, 0o700);
     const full = { ...config, logFile: path.resolve(config.logFile), stateDir };
-    write(path.join(stateDir, 'config.json'), full);
-    write(path.join(stateDir, 'collector.json'), { collector: 'daemonitor', sourceCommit: (_a = config.sourceCommit) !== null && _a !== void 0 ? _a : null, binaryHashes,
-        heap: 'complete used/committed heap including survivor spaces', gc: 'young plus full seconds', jvmProbeBudget: '5s' });
+    (0, daemonitor_outbox_1.writeJsonAtomic)(path.join(stateDir, 'config.json'), full);
+    (0, daemonitor_outbox_1.writeJsonAtomic)(path.join(stateDir, 'collector.json'), {
+        collector: 'daemonitor',
+        sourceCommit: (_a = config.sourceCommit) !== null && _a !== void 0 ? _a : null,
+        binaryHashes,
+        heap: 'complete used/committed heap including survivor spaces',
+        gc: 'young plus full seconds (fallback to total_gc_time_seconds)',
+        jvmProbeBudget: '5s',
+    });
     const log = fs.openSync(path.join(stateDir, 'monitor.log'), 'a', 0o600);
-    const child = (0, child_process_1.spawn)(process.execPath, [entry, path.join(stateDir, 'config.json')], { detached: true, stdio: ['ignore', log, log] });
+    const child = (0, child_process_1.spawn)(process.execPath, [entry, path.join(stateDir, 'config.json')], {
+        detached: true,
+        stdio: ['ignore', log, log],
+    });
     fs.closeSync(log);
     let spawnError;
-    child.on('error', error => { spawnError = error; });
-    write(path.join(stateDir, 'worker.json'), { pid: child.pid });
-    const deadline = Date.now() + 15000;
+    child.on('error', error => {
+        spawnError = error;
+    });
+    (0, daemonitor_outbox_1.writeJsonAtomic)(path.join(stateDir, 'worker.json'), { pid: child.pid });
+    const startupTimeoutMs = Math.max(15000, config.interval * 1000 + 10000);
+    const deadline = Date.now() + startupTimeoutMs;
     while (Date.now() < deadline) {
         if (spawnError || child.exitCode !== null || fs.existsSync(path.join(stateDir, 'done.json')))
             break;
@@ -215261,12 +215480,12 @@ async function startDaemonitor(config, entry) {
     throw new Error(`Daemonitor did not start: ${(_b = spawnError === null || spawnError === void 0 ? void 0 : spawnError.message) !== null && _b !== void 0 ? _b : fs.readFileSync(path.join(stateDir, 'monitor.log'), 'utf8').slice(-1500)}`);
 }
 async function stopDaemonitor(stateDir) {
-    const config = read(path.join(stateDir, 'config.json'));
+    const config = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'config.json'));
     fs.writeFileSync(path.join(stateDir, 'stop'), '');
     const deadline = Date.now() + 25000;
     const done = path.join(stateDir, 'done.json');
     while (!fs.existsSync(done) && Date.now() < deadline) {
-        const worker = read(path.join(stateDir, 'worker.json'));
+        const worker = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'worker.json'));
         try {
             if (!worker.pid)
                 break;
@@ -215278,7 +215497,7 @@ async function stopDaemonitor(stateDir) {
         await pause(100);
     }
     if (!fs.existsSync(done)) {
-        const { pid } = read(path.join(stateDir, 'worker.json'));
+        const { pid } = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'worker.json'));
         if (pid) {
             // The unique config argument prevents signalling a different process after PID reuse.
             try {
@@ -215286,23 +215505,28 @@ async function stopDaemonitor(stateDir) {
                 if (command.includes(path.join(stateDir, 'config.json')))
                     process.kill(-pid, 'SIGKILL');
             }
-            catch { /* An already exited worker needs no signal. */ }
+            catch {
+                /* An already exited worker needs no signal. */
+            }
             if (fs.existsSync(path.join(stateDir, 'ready.json'))) {
-                const ready = read(path.join(stateDir, 'ready.json'));
+                const ready = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'ready.json'));
                 try {
                     if (ready.corePid) {
                         const command = (0, child_process_1.execFileSync)('ps', ['-o', 'command=', '-p', String(ready.corePid)], { encoding: 'utf8' });
                         const group = (0, child_process_1.execFileSync)('ps', ['-o', 'pgid=', '-p', String(ready.corePid)], { encoding: 'utf8' }).trim();
-                        if (command.includes(path.join(stateDir, 'core.sock')) && group === String(pid))
+                        if (command.includes(path.join(stateDir, 'core.sock')) && group === String(pid)) {
                             process.kill(-pid, 'SIGKILL');
+                        }
                     }
                 }
-                catch { /* An orphaned core may have already exited. */ }
+                catch {
+                    /* An orphaned core may have already exited. */
+                }
             }
         }
     }
-    const complete = await flushOutbox(config);
-    const status = fs.existsSync(done) ? read(done) : { error: 'Collector did not shut down cleanly' };
+    const complete = await (0, daemonitor_outbox_1.flushOutbox)(config);
+    const status = fs.existsSync(done) ? (0, daemonitor_outbox_1.readJson)(done) : { error: 'Collector did not shut down cleanly' };
     return { config, complete, error: status.error };
 }
 async function terminate(child) {
@@ -215310,46 +215534,76 @@ async function terminate(child) {
         return;
     const exited = new Promise(resolve => child.once('exit', () => resolve()));
     child.kill('SIGTERM');
-    const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null)
-        child.kill('SIGKILL'); }, 3000);
+    const timer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null)
+            child.kill('SIGKILL');
+    }, 3000);
     await exited;
     clearTimeout(timer);
 }
 async function runDaemonitor(config) {
     const socket = path.join(config.stateDir, 'core.sock');
     const database = path.join(config.stateDir, 'watcher.db');
+    const processInfoFile = (0, report_1.resolveProcessInfoPath)(config.logFile);
     let stopped = false;
     let failure;
-    let coreProcess, watcher;
+    let coreProcess;
+    let watcher;
     let uploading;
-    let incomplete = 0, samples = 0, sequence = 0;
-    const metadata = new Map();
+    let incomplete = 0;
+    let samples = 0;
+    let sequence = 0;
+    const flagState = new Map();
     const seen = new Map();
-    const transport = new BackendTransport(config);
-    const spool = (payload) => { if (config.backendUrl)
-        fs.appendFileSync(path.join(config.stateDir, 'outbox.jsonl'), JSON.stringify(payload) + '\n'); };
-    const pump = () => {
-        if (!uploading && config.backendUrl)
-            uploading = flushOutbox(config, 5000, transport).finally(() => { uploading = undefined; });
+    const transport = new daemonitor_outbox_1.BackendTransport(config);
+    const spool = (payload) => {
+        if (config.backendUrl) {
+            fs.appendFileSync(path.join(config.stateDir, 'outbox.jsonl'), JSON.stringify(payload) + '\n');
+        }
     };
-    process.on('SIGTERM', () => { stopped = true; });
-    process.on('SIGINT', () => { stopped = true; });
+    const pump = () => {
+        if (!uploading && config.backendUrl) {
+            uploading = (0, daemonitor_outbox_1.flushOutbox)(config, 5000, transport).finally(() => {
+                uploading = undefined;
+            });
+        }
+    };
+    process.on('SIGTERM', () => {
+        stopped = true;
+    });
+    process.on('SIGINT', () => {
+        stopped = true;
+    });
     fs.mkdirSync(path.dirname(config.logFile), { recursive: true });
-    fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${exports.DAEMONITOR_HEADER}\n`);
-    fs.writeFileSync(config.logFile.replace(/\.log$/, '') + '.process_info', '');
+    fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${daemonitor_codec_1.DAEMONITOR_HEADER}\n`);
+    fs.writeFileSync(processInfoFile, '');
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
     const startedAt = Date.now();
     try {
-        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cored'), ['-socket', socket, '-db', database,
-            '-interval', `${config.interval}s`, '-jvm-probe-budget', '5s', '-gradle-user-home', process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle')], { stdio: ['ignore', 'inherit', 'inherit'] });
-        coreProcess.on('error', error => { failure = error.message; stopped = true; });
+        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cored'), [
+            '-socket',
+            socket,
+            '-db',
+            database,
+            '-interval',
+            `${config.interval}s`,
+            '-jvm-probe-budget',
+            '5s',
+            '-gradle-user-home',
+            process.env.GRADLE_USER_HOME || path.join(os.homedir(), '.gradle'),
+        ], { stdio: ['ignore', 'inherit', 'inherit'] });
+        coreProcess.on('error', error => {
+            failure = error.message;
+            stopped = true;
+        });
         let healthy = false;
         const deadline = Date.now() + 10000;
         while (!stopped && Date.now() < deadline) {
             try {
                 const h = await nativeRequest(socket, '/v1/health');
-                if (h.pid !== coreProcess.pid || h.db_path !== database)
+                if (h.pid !== coreProcess.pid || h.db_path !== database) {
                     throw new Error('Unexpected Daemonitor core ownership');
+                }
                 healthy = true;
                 break;
             }
@@ -215361,30 +215615,41 @@ async function runDaemonitor(config) {
         }
         if (!healthy)
             throw new Error('Daemonitor core health check failed');
-        watcher = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cli'), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`,
-            '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
-        watcher.on('error', error => { failure = error.message; stopped = true; });
+        watcher = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cli'), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
+        watcher.on('error', error => {
+            failure = error.message;
+            stopped = true;
+        });
+        // Give the watcher a brief moment to catch immediate exec/flag failures before marking ready.
+        await pause(100);
+        if (stopped || watcher.exitCode !== null || coreProcess.exitCode !== null) {
+            throw new Error(failure || 'Daemonitor watcher failed to start');
+        }
+        (0, daemonitor_outbox_1.writeJsonAtomic)(path.join(config.stateDir, 'ready.json'), {
+            pid: process.pid,
+            corePid: coreProcess.pid,
+            startedAt,
+        });
         const lines = (0, readline_1.createInterface)({ input: watcher.stdout });
         const reader = (async () => {
             var _a, _b, _c, _d;
             for await (const line of lines) {
                 const snapshot = JSON.parse(line);
-                snapshot.processes = (_b = (_a = snapshot.processes) === null || _a === void 0 ? void 0 : _a.filter(p => names[p.type])) !== null && _b !== void 0 ? _b : [];
-                const raw = { sampled_at_ms: snapshot.sampled_at_ms, processes: snapshot.processes.map(p => {
+                snapshot.processes = (_b = (_a = snapshot.processes) === null || _a === void 0 ? void 0 : _a.filter(p => daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type])) !== null && _b !== void 0 ? _b : [];
+                const raw = {
+                    sampled_at_ms: snapshot.sampled_at_ms,
+                    processes: snapshot.processes.map(p => {
                         const { command_line, working_directory, project_path, ...metrics } = p;
                         return metrics;
-                    }) };
+                    }),
+                };
                 fs.appendFileSync(path.join(config.stateDir, 'raw.jsonl'), JSON.stringify(raw) + '\n');
-                const encoded = encodeSnapshot(snapshot, startedAt, seen);
-                if (!fs.existsSync(path.join(config.stateDir, 'ready.json'))) {
-                    write(path.join(config.stateDir, 'ready.json'), { pid: process.pid, corePid: coreProcess.pid, startedAt });
-                }
+                const encoded = (0, daemonitor_codec_1.encodeSnapshot)(snapshot, startedAt, seen);
                 incomplete += encoded.incomplete;
                 samples += encoded.lines.length;
                 if (encoded.lines.length) {
                     fs.appendFileSync(config.logFile, encoded.lines.join('\n') + '\n');
-                    const requests = metricRequests(config.runId, encoded.lines, config.freshnessDiagnostics
-                        ? { startedAtMs: startedAt, collectedAtMs: Date.now(), sequence } : undefined, encoded.measurements);
+                    const requests = (0, daemonitor_codec_1.metricRequests)(config.runId, encoded.lines, config.freshnessDiagnostics ? { startedAtMs: startedAt, collectedAtMs: Date.now(), sequence } : undefined, encoded.measurements);
                     for (const request of requests) {
                         fs.appendFileSync(config.logFile + '.measurements.jsonl', JSON.stringify({ data: request.data, metric_measurements: request.metric_measurements }) + '\n');
                         spool(request);
@@ -215393,18 +215658,28 @@ async function runDaemonitor(config) {
                 }
                 for (const p of (_c = snapshot.processes) !== null && _c !== void 0 ? _c : []) {
                     const identity = `${p.pid}:${p.start_time_ms}`;
-                    if (!p.heap_available || Date.now() < ((_d = metadata.get(identity)) !== null && _d !== void 0 ? _d : 0))
+                    const state = (_d = flagState.get(identity)) !== null && _d !== void 0 ? _d : { nextAt: 0, attempts: 0 };
+                    if (!p.heap_available || state.attempts >= MAX_FLAG_FETCH_ATTEMPTS || Date.now() < state.nextAt)
                         continue;
-                    metadata.set(identity, Date.now() + 10000);
+                    const nextAttempt = state.attempts + 1;
+                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: state.lastAvailability });
                     try {
                         const flags = await nativeRequest(socket, `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`);
-                        fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
-                        if (flags.availability !== 'available')
+                        if (flags.availability !== state.lastAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
+                            fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                        }
+                        if (flags.availability !== 'available') {
+                            flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
                             continue;
-                        metadata.set(identity, Infinity);
-                        const values = vmFlags(flags);
-                        fs.appendFileSync(config.logFile.replace(/\.log$/, '') + '.process_info', `${p.pid}\t${names[p.type]}\t${JSON.stringify(values)}\n`);
-                        spool({ run_id: config.runId, data: '', process_info: { pid: String(p.pid), name: names[p.type], vm_flags: values } });
+                        }
+                        flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
+                        const values = (0, daemonitor_codec_1.vmFlags)(flags);
+                        fs.appendFileSync(processInfoFile, `${p.pid}\t${daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
+                        spool({
+                            run_id: config.runId,
+                            data: '',
+                            process_info: { pid: String(p.pid), name: daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
+                        });
                     }
                     catch (error) {
                         console.error(`VM flags unavailable: ${String(error)}`);
@@ -215412,7 +215687,10 @@ async function runDaemonitor(config) {
                 }
                 pump();
             }
-        })().catch(error => { failure = String(error); stopped = true; });
+        })().catch(error => {
+            failure = String(error);
+            stopped = true;
+        });
         while (!stopped && !fs.existsSync(path.join(config.stateDir, 'stop'))) {
             if (watcher.exitCode !== null || coreProcess.exitCode !== null) {
                 failure = 'Daemonitor exited during collection';
@@ -215432,8 +215710,15 @@ async function runDaemonitor(config) {
         await terminate(coreProcess);
         if (uploading)
             await uploading;
-        const uploaded = await flushOutbox(config, 10000, transport);
-        write(path.join(config.stateDir, 'done.json'), { collector: 'daemonitor', samples, incomplete, uploaded, error: failure, finishedAt: Date.now() });
+        const uploaded = await (0, daemonitor_outbox_1.flushOutbox)(config, 10000, transport);
+        (0, daemonitor_outbox_1.writeJsonAtomic)(path.join(config.stateDir, 'done.json'), {
+            collector: 'daemonitor',
+            samples,
+            incomplete,
+            uploaded,
+            error: failure,
+            finishedAt: Date.now(),
+        });
         console.log(JSON.stringify({ samples, incomplete, uploaded, error: failure }));
     }
 }
@@ -215742,6 +216027,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.parseTimestampSeconds = parseTimestampSeconds;
 exports.parseProcessInfo = parseProcessInfo;
+exports.resolveProcessInfoPath = resolveProcessInfoPath;
 exports.loadProcessInfoFromFile = loadProcessInfoFromFile;
 exports.buildJsonReport = buildJsonReport;
 exports.generateJsonReport = generateJsonReport;
@@ -215803,10 +216089,16 @@ function parseProcessInfo(content) {
     return processInfo;
 }
 /**
+ * Derive the sidecar .process_info path for any log filename (whether or not it ends in .log).
+ */
+function resolveProcessInfoPath(logFile) {
+    return logFile.endsWith('.log') ? `${logFile.slice(0, -4)}.process_info` : `${logFile}.process_info`;
+}
+/**
  * Load process info (including vm_flags) from .process_info file.
  */
 function loadProcessInfoFromFile(logFile) {
-    const processInfoPath = logFile.replace(/\.log$/, '.process_info');
+    const processInfoPath = resolveProcessInfoPath(logFile);
     if (!fs.existsSync(processInfoPath))
         return {};
     try {

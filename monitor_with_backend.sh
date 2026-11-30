@@ -873,7 +873,11 @@ while true; do
           echo "[monitor.sh] Skipped process $PID ($NAME) at $TIMESTAMP due to error" >&2
           continue
         }
-        printf '{"data":"%s","metric_measurements":%s}\n' "$SAMPLE_LINE" "$METRIC_MEASUREMENTS" >> "$LOG_FILE.measurements.jsonl"
+        if command -v jq >/dev/null 2>&1; then
+          jq -nc --arg data "$SAMPLE_LINE" --argjson metric_measurements "$METRIC_MEASUREMENTS" '{data: $data, metric_measurements: $metric_measurements}' >> "$LOG_FILE.measurements.jsonl"
+        else
+          printf '{"data":"%s","metric_measurements":%s}\n' "$SAMPLE_LINE" "$METRIC_MEASUREMENTS" >> "$LOG_FILE.measurements.jsonl"
+        fi
         log_script "Successfully processed memory data for PID $PID ($NAME)"
       else
         log_script "No match: NAME '$NAME' != PATTERN '$PATTERN'"

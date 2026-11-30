@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import {
   loadProcessInfoFromFile,
+  resolveProcessInfoPath,
   buildJsonReport,
   generateJsonReport,
   parseTimestampSeconds,
@@ -167,6 +168,19 @@ describe('loadProcessInfoFromFile', () => {
     const logFile = path.join(tmpDir, 'test.log');
     fs.mkdirSync(path.join(tmpDir, 'test.process_info'));
     expect(loadProcessInfoFromFile(logFile)).toEqual({});
+  });
+
+  it('resolves process_info path for both .log and non-.log filenames', () => {
+    expect(resolveProcessInfoPath('/tmp/results.log')).toBe('/tmp/results.process_info');
+    expect(resolveProcessInfoPath('/tmp/results.txt')).toBe('/tmp/results.txt.process_info');
+
+    const logFile = path.join(tmpDir, 'custom_output.txt');
+    const processInfoFile = path.join(tmpDir, 'custom_output.txt.process_info');
+    fs.writeFileSync(logFile, 'header\n');
+    fs.writeFileSync(processInfoFile, '12345\tGradleDaemon\t["-Xmx2g"]\n');
+    expect(loadProcessInfoFromFile(logFile)).toEqual({
+      '12345': { name: 'GradleDaemon', vm_flags: ['-Xmx2g'] },
+    });
   });
 });
 

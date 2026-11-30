@@ -6,7 +6,7 @@ import * as path from 'path';
 import * as core from '@actions/core';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { generateJsonReport, generateCsvReport } from './lib/report';
+import { generateJsonReport, generateCsvReport, resolveProcessInfoPath } from './lib/report';
 import { generateCombinedMermaidChart, MermaidProcessData } from './lib/mermaid';
 import { generateSvg, generateGcSvg, generateMetricSvg, lastNonNull } from './lib/report_svg';
 import { artifactSummary, existingArtifactPaths, resolveMonitorDebugLogPaths } from './lib/artifacts';
@@ -210,7 +210,7 @@ function cleanupWorkspaceLeftovers(logFile: string | null, debugMode: boolean): 
 
     if (logFile && defaultLogFile) {
         removeIfExists(logFile, debugMode);
-        removeIfExists(logFile.replace(/\.log$/, '.process_info'), debugMode);
+        removeIfExists(resolveProcessInfoPath(logFile), debugMode);
         removeIfExists(logFile + '.measurements.jsonl', debugMode);
     }
 
@@ -546,7 +546,7 @@ async function run() {
             [
                 ...collectorArtifacts,
                 logFile,
-                logFile.replace(/\.log$/, '.process_info'),
+                resolveProcessInfoPath(logFile),
                 logFile + '.measurements.jsonl',
                 path.join(outputDir, memorySvgFile),
                 path.join(outputDir, gcSvgFile),

@@ -91,6 +91,16 @@ describe('Daemonitor delivery', () => {
     expect(await flushOutbox(config, 1000, transport)).toBe(false);
     expect(send).not.toHaveBeenCalled();
   });
+  it('batches progress checkpoints across many samples and flushes final offset accurately', async () => {
+    const payloads = Array.from({ length: 45 }, (_, i) => ({ run_id: config.runId, data: `row-${i}` }));
+    const spool = path.join(directory, 'outbox.jsonl');
+    fs.writeFileSync(spool, payloads.map(p => JSON.stringify(p) + '\n').join(''));
+    const transport = new BackendTransport(config);
+    const send = jest.spyOn(transport, 'send').mockResolvedValue(undefined);
+    expect(await flushOutbox(config, 5000, transport, 1)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(45);
+    expect(JSON.parse(fs.readFileSync(path.join(directory, 'progress.json'), 'utf8')).offset).toBe(fs.statSync(spool).size);
+  });
 });
 
 describe('Daemonitor BPW mapping', () => {
@@ -98,6 +108,16 @@ describe('Daemonitor BPW mapping', () => {
     const result = encodeSnapshot({ processes: [sample()] }, 1000, new Map());
     expect(result.lines).toEqual([
       '00:00:05 | 42 | GradleDaemon | 25.0MB | 80.0MB | 101.5MB | 0.375s | 20 | 0 | 1 | 0.015 | 200 | 20 | 0.03',
+    ]);
+  });
+  it('falls back to total_gc_time_seconds when generational GC counters are absent (e.g. ZGC)', () => {
+    const result = encodeSnapshot(
+      { processes: [sample({ young_gc_time_seconds: null, full_gc_time_seconds: null, total_gc_time_seconds: 0.42 })] },
+      1000,
+      new Map()
+    );
+    expect(result.lines).toEqual([
+      '00:00:05 | 42 | GradleDaemon | 25.0MB | 80.0MB | 101.5MB | 0.420s | 20 | 0 | 1 | 0.015 | 200 | 20 | 0.03',
     ]);
   });
   it('retains unavailable samples only in raw capture, without inventing numeric heap', () => {
