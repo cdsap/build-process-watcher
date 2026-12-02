@@ -5,6 +5,7 @@ import {
   loadProcessInfoFromFile,
   buildJsonReport,
   generateJsonReport,
+  generateCsvReport,
   parseTimestampSeconds,
   parseProcessInfo,
 } from '../src/lib/report';
@@ -23,6 +24,11 @@ describe('log sample parser', () => {
     expect(sample?.heapUsedMb).toBe(10);
     expect(sample?.heapCapMb).toBe(100);
     expect(sample?.rssMb).toBe(50);
+    expect(sample).toMatchObject({
+      hasGcData: columnCount >= 7,
+      hasJitData: columnCount === 14,
+      hasClassData: columnCount === 14,
+    });
   });
 
   it('normalizes numeric and unavailable optional metrics', () => {
@@ -44,6 +50,75 @@ describe('log sample parser', () => {
 
   it('skips malformed records while parsing log text', () => {
     expect(parseLogSamples('header\n\nnot-a-row\n1 | 2 | 3')).toEqual([]);
+  });
+
+  it.each([0, 1, 5, 8, 13, 15])('rejects %s-column lines', columnCount => {
+    expect(parseLogSample(Array(columnCount).fill('1').join(' | '))).toBeNull();
+  });
+
+  it.each(['N/A', '', 'broken', 'Infinity'])('keeps unavailable metrics null: %s', value => {
+    const sample = parseLogSample(
+      `5 | 1 | Proc | 10MB | 100MB | 50MB | N/A | ${Array(7).fill(value).join(' | ')}`
+    );
+    expect(sample).toMatchObject({
+      gcTimeSeconds: null,
+      jitCompiledMethods: null,
+      jitFailedCompilations: null,
+      jitInvalidatedCompilations: null,
+      jitCompilationTimeSeconds: null,
+      classesLoaded: null,
+      classesUnloaded: null,
+      classLoadTimeSeconds: null,
+      hasGcData: false,
+      hasJitData: false,
+      hasClassData: false,
+    });
+  });
+
+  it('treats zero metrics as available and strips time suffixes', () => {
+    expect(parseLogSample(
+      '5 | 1 | Proc | 0MB | 100MB | 50MB | 0s | 0 | 0 | 0 | 0.25s | 0 | 0 | 0.5s'
+    )).toMatchObject({
+      gcTimeSeconds: 0,
+      jitCompiledMethods: 0,
+      jitCompilationTimeSeconds: 0.25,
+      classesLoaded: 0,
+      classLoadTimeSeconds: 0.5,
+      hasGcData: true,
+      hasJitData: true,
+      hasClassData: true,
+    });
+  });
+
+  it('preserves legacy availability based on compiled methods and loaded classes', () => {
+    expect(parseLogSample(
+      '5 | 1 | Proc | 10MB | 100MB | 50MB | N/A | N/A | 1 | 2 | 3s | N/A | 4 | 5s'
+    )).toMatchObject({ hasGcData: false, hasJitData: false, hasClassData: false });
+  });
+});
+
+describe('generateCsvReport', () => {
+  it.each([true, false])('preserves legacy cells with hasGcData=%s', hasGcData => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-csv-test-'));
+    try {
+      const logFile = path.join(tmpDir, 'test.log');
+      const outputFile = path.join(tmpDir, 'output.csv');
+      fs.writeFileSync(logFile, 'header\n\n' +
+        '0 | 1 | Proc | 10MB | 100MB | 50MB\n' +
+        '1 | 1 | Proc | 11MB | 100MB | 51MB | 0.1s\n' +
+        'invalid\n' +
+        '2 | 1 | Proc | N/A | 100MB | bad | N/A | 0 | N/A | bad | 0.25s | 0 | N/A | 0.5s\n');
+
+      generateCsvReport(logFile, outputFile, hasGcData);
+
+      expect(fs.readFileSync(outputFile, 'utf8').split('\n').slice(1)).toEqual([
+        ['0', '1', 'Proc', '10MB', '100MB', '50MB', '', '', '', '', '', '', '', ''].join(','),
+        ['1', '1', 'Proc', '11MB', '100MB', '51MB', hasGcData ? '0.1' : '', '', '', '', '', '', '', ''].join(','),
+        ['2', '1', 'Proc', 'N/A', '100MB', 'bad', '', '0', '', 'bad', '0.25s', '0', '', '0.5s'].join(','),
+      ]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

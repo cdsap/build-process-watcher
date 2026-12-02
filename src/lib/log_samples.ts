@@ -16,6 +16,9 @@ export interface LogSample {
     classesLoaded: number | null;
     classesUnloaded: number | null;
     classLoadTimeSeconds: number | null;
+    hasGcData: boolean;
+    hasJitData: boolean;
+    hasClassData: boolean;
     /** Original cells retained for callers that serialize the legacy format. */
     raw: {
         heapUsedMb: string;
@@ -46,6 +49,9 @@ export function parseLogSample(line: string): LogSample | null {
         classesUnloaded,
         classTime,
     ] = optionalMetrics;
+    const gcTimeSeconds = columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null;
+    const jitCompiledMethods = parseOptionalMetric(jitCompiled);
+    const loadedClasses = parseOptionalMetric(classesLoaded);
 
     return {
         timestamp,
@@ -55,14 +61,18 @@ export function parseLogSample(line: string): LogSample | null {
         heapCapMb: parseFloat(heapCap.replace('MB', '')),
         rssMb: parseFloat(rss.replace('MB', '')),
         columnCount,
-        gcTimeSeconds: columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null,
-        jitCompiledMethods: parseOptionalMetric(jitCompiled),
+        gcTimeSeconds,
+        jitCompiledMethods,
         jitFailedCompilations: parseOptionalMetric(jitFailed),
         jitInvalidatedCompilations: parseOptionalMetric(jitInvalid),
         jitCompilationTimeSeconds: parseOptionalMetric(jitTime),
-        classesLoaded: parseOptionalMetric(classesLoaded),
+        classesLoaded: loadedClasses,
         classesUnloaded: parseOptionalMetric(classesUnloaded),
         classLoadTimeSeconds: parseOptionalMetric(classTime),
+        // Preserve chart availability: JIT/classes require their primary counter.
+        hasGcData: gcTimeSeconds !== null,
+        hasJitData: jitCompiledMethods !== null,
+        hasClassData: loadedClasses !== null,
         raw: {
             heapUsedMb: heapUsed,
             heapCapMb: heapCap,
