@@ -284,12 +284,6 @@ describe('generateJsonReport', () => {
     ), null, 2));
     expect(output.finished).toBe(true);
     expect(output.samples).toHaveLength(2);
-    expect(output.sample_fields).toEqual([
-      'Timestamp', 'ElapsedTime', 'PID', 'Name', 'RSS', 'HeapUsed', 'HeapCap',
-      'GCTime', 'GCTimeSeconds', 'JITCompiledMethods', 'JITFailedCompilations',
-      'JITInvalidatedCompilations', 'JITCompilationTimeMs', 'ClassesLoaded',
-      'ClassesUnloaded', 'ClassLoadTimeMs',
-    ]);
     expect(output.samples[0]).toEqual([
       0, 0, '12345', 'GradleDaemon', 256, 100, 512,
       null, null, null, null, null, null, null, null, null,
@@ -300,10 +294,13 @@ describe('generateJsonReport', () => {
     });
   });
 
-  it('writes a report when the process_info sidecar is missing', () => {
+  it.each(['missing', 'unreadable'])('writes a report when the process_info sidecar is %s', sidecar => {
     const logFile = path.join(tmpDir, 'test.log');
     const outputFile = path.join(tmpDir, 'output.json');
     fs.writeFileSync(logFile, 'header\n\n0 | 999 | Proc | 10MB | 100MB | 50MB\n');
+    if (sidecar === 'unreadable') {
+      fs.mkdirSync(path.join(tmpDir, 'test.process_info'));
+    }
 
     generateJsonReport(logFile, outputFile, false);
 
@@ -391,6 +388,12 @@ describe('buildJsonReport', () => {
     );
 
     expect(Object.keys(output)).toEqual(['sample_fields', 'samples', 'process_info', 'finished']);
+    expect(output.sample_fields).toEqual([
+      'Timestamp', 'ElapsedTime', 'PID', 'Name', 'RSS', 'HeapUsed', 'HeapCap',
+      'GCTime', 'GCTimeSeconds', 'JITCompiledMethods', 'JITFailedCompilations',
+      'JITInvalidatedCompilations', 'JITCompilationTimeMs', 'ClassesLoaded',
+      'ClassesUnloaded', 'ClassLoadTimeMs',
+    ]);
     expect(output.finished).toBe(true);
     expect(output.samples).toEqual([[
       0, 0, '999', 'SomeProcess', 128, 50, 256,
@@ -438,16 +441,31 @@ describe('buildJsonReport', () => {
     });
   });
 
-  it('keeps the base sample when optional metrics are unavailable or malformed', () => {
+  it.each([true, false])('preserves zero metrics with hasGcData=%s', hasGcData => {
     const output = buildJsonReport(
       'header\n\n' +
-      '00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | N/A | N/A | bad | N/A | N/A | 0 | N/A | broken\n',
-      {}, true
+      '0 | 1 | Proc | 0MB | 0MB | 0MB | 0s | 0 | 0 | 0 | 0s | 0 | 0 | 0s\n',
+      {}, hasGcData
     );
 
     expect(output.samples).toEqual([[
-      5000, 5, '1', 'Proc', 50, 10, 100,
-      null, null, null, null, null, null, 0, null, null,
+      0, 0, '1', 'Proc', 0, 0, 0,
+      hasGcData ? 0 : null, hasGcData ? 0 : null, 0, 0, 0, 0, 0, 0, 0,
     ]]);
   });
+
+  it.each(['N/A', '', 'broken', 'Infinity'])(
+    'keeps the base sample when optional metrics are unavailable or malformed: %s', value => {
+      const output = buildJsonReport(
+        'header\n\n' +
+        `00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | N/A | ${value} | bad | ${value} | ${value} | 0 | ${value} | broken\n`,
+        {}, true
+      );
+
+      expect(output.samples).toEqual([[
+        5000, 5, '1', 'Proc', 50, 10, 100,
+        null, null, null, null, null, null, 0, null, null,
+      ]]);
+    }
+  );
 });
