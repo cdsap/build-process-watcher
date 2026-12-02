@@ -46,20 +46,13 @@ export function parseLogContents(contents: string): LogParseResult {
         processData.jitFailedCompilations.push(row.jitFailedCompilations);
         processData.classesLoaded.push(row.classesLoaded);
         processData.classesUnloaded.push(row.classesUnloaded);
-        if (row.jitCompiledMethods !== null) {
-            hasJitData = true;
-        }
-        if (row.classesLoaded !== null) {
-            hasClassData = true;
-        }
+        hasJitData = hasJitData || row.hasJitData;
+        hasClassData = hasClassData || row.hasClassData;
+        hasGcData = hasGcData || row.hasGcData;
 
-        if (row.gcTimeSeconds !== null) {
-            hasGcData = true;
-            processData.gcTime!.push(row.gcTimeSeconds);
-            processData.gcAvailable!.push(true);
-        } else if (processData.gcTime) {
-            processData.gcTime.push(0);
-            processData.gcAvailable!.push(false);
+        if (processData.gcTime) {
+            processData.gcTime.push(row.gcTimeSeconds ?? 0);
+            processData.gcAvailable!.push(row.hasGcData);
         }
     });
 
