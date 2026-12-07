@@ -112,6 +112,8 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.isNonNegativeNumber = exports.NATIVE_PROCESS_NAMES = exports.DAEMONITOR_HEADER = void 0;
+exports.daemonitorSupports = daemonitorSupports;
+exports.daemonitorBinaryNames = daemonitorBinaryNames;
 exports.resolveCollector = resolveCollector;
 exports.encodeSnapshot = encodeSnapshot;
 exports.metricRequests = metricRequests;
@@ -129,23 +131,29 @@ exports.NATIVE_PROCESS_NAMES = {
 const isNonNegativeNumber = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 exports.isNonNegativeNumber = isNonNegativeNumber;
 const isMetricTimestamp = (value) => (0, exports.isNonNegativeNumber)(value) && Number.isSafeInteger(value) && value > 0;
+function daemonitorSupports(platform, arch) {
+    return ((platform === 'linux' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'win32' && arch === 'x64'));
+}
+function daemonitorBinaryNames(platform = process.platform) {
+    return platform === 'win32'
+        ? ['daemonitor-cli.exe', 'daemonitor-cored.exe']
+        : ['daemonitor-cli', 'daemonitor-cored'];
+}
 function resolveCollector(value, binDir, platform = process.platform, arch = process.arch) {
-    if (!value) {
-        const nativeSupported = (platform === 'linux' && arch === 'x64') ||
-            (platform === 'darwin' && ['arm64', 'x64'].includes(arch));
-        value = nativeSupported ? 'daemonitor' : 'shell';
+    if (value === 'shell') {
+        throw new Error('The shell collector has been removed. Build Process Watcher collects with Daemonitor.');
     }
-    if (value === 'shell')
-        return { kind: 'shell' };
-    if (value !== 'daemonitor')
-        throw new Error('collector must be shell or daemonitor');
-    if (platform !== 'linux' && platform !== 'darwin') {
-        throw new Error('The Daemonitor BPW collector currently supports Linux and macOS');
+    if (value && value !== 'daemonitor')
+        throw new Error('collector must be daemonitor');
+    if (!daemonitorSupports(platform, arch)) {
+        throw new Error(`Daemonitor does not support ${platform}-${arch}. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64.`);
     }
     if (!binDir)
         return { kind: 'daemonitor' };
     const absolute = path.resolve(binDir);
-    for (const file of ['daemonitor-cli', 'daemonitor-cored']) {
+    for (const file of daemonitorBinaryNames(platform)) {
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
     }
     return { kind: 'daemonitor', binDir: absolute };
@@ -542,7 +550,7 @@ async function startDaemonitor(config, entry) {
     var _a, _b;
     if (!(0, daemonitor_codec_1.isNonNegativeNumber)(config.interval) || config.interval <= 0)
         throw new Error('interval must be positive');
-    const binaryHashes = Object.fromEntries(['daemonitor-cli', 'daemonitor-cored'].map(name => [
+    const binaryHashes = Object.fromEntries((0, daemonitor_codec_1.daemonitorBinaryNames)().map(name => [
         name,
         (0, crypto_1.createHash)('sha256').update(fs.readFileSync(path.join(config.binDir, name))).digest('hex'),
     ]));
@@ -612,7 +620,14 @@ async function stopDaemonitor(stateDir) {
     }
     if (!fs.existsSync(done)) {
         const { pid } = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'worker.json'));
-        if (pid) {
+        if (pid && process.platform === 'win32') {
+            killRecordedProcess(pid);
+            if (fs.existsSync(path.join(stateDir, 'ready.json'))) {
+                const ready = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'ready.json'));
+                killRecordedProcess(ready.corePid);
+            }
+        }
+        else if (pid) {
             // The unique config argument prevents signalling a different process after PID reuse.
             try {
                 const command = (0, child_process_1.execFileSync)('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
@@ -655,8 +670,26 @@ async function terminate(child) {
     await exited;
     clearTimeout(timer);
 }
+function coreEndpoint(stateDir) {
+    if (process.platform === 'win32') {
+        const name = path.basename(stateDir).replace(/[^a-zA-Z0-9_-]/g, '') || 'bpw';
+        return `\\\\.\\pipe\\bpw-${name}`;
+    }
+    return path.join(stateDir, 'core.sock');
+}
+function killRecordedProcess(pid) {
+    if (!pid || process.platform !== 'win32')
+        return;
+    try {
+        process.kill(pid);
+    }
+    catch {
+        /* An already exited process needs no signal. */
+    }
+}
 async function runDaemonitor(config) {
-    const socket = path.join(config.stateDir, 'core.sock');
+    const socket = coreEndpoint(config.stateDir);
+    const [cliName, coreName] = (0, daemonitor_codec_1.daemonitorBinaryNames)();
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = (0, report_1.resolveProcessInfoPath)(config.logFile);
     let stopped = false;
@@ -694,7 +727,7 @@ async function runDaemonitor(config) {
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
     const startedAt = Date.now();
     try {
-        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cored'), [
+        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, coreName), [
             '-socket',
             socket,
             '-db',
@@ -729,7 +762,7 @@ async function runDaemonitor(config) {
         }
         if (!healthy)
             throw new Error('Daemonitor core health check failed');
-        watcher = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cli'), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
+        watcher = (0, child_process_1.spawn)(path.join(config.binDir, cliName), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
         watcher.on('error', error => {
             failure = error.message;
             stopped = true;
@@ -859,6 +892,9 @@ function parseLogSample(line) {
     const columnCount = parts.length;
     const [timestamp, pid, name, heapUsed, heapCap, rss, gcTime, ...optionalMetrics] = parts;
     const [jitCompiled, jitFailed, jitInvalid, jitTime, classesLoaded, classesUnloaded, classTime,] = optionalMetrics;
+    const gcTimeSeconds = columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null;
+    const jitCompiledMethods = parseOptionalMetric(jitCompiled);
+    const loadedClasses = parseOptionalMetric(classesLoaded);
     return {
         timestamp,
         pid,
@@ -867,14 +903,18 @@ function parseLogSample(line) {
         heapCapMb: parseFloat(heapCap.replace('MB', '')),
         rssMb: parseFloat(rss.replace('MB', '')),
         columnCount,
-        gcTimeSeconds: columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null,
-        jitCompiledMethods: parseOptionalMetric(jitCompiled),
+        gcTimeSeconds,
+        jitCompiledMethods,
         jitFailedCompilations: parseOptionalMetric(jitFailed),
         jitInvalidatedCompilations: parseOptionalMetric(jitInvalid),
         jitCompilationTimeSeconds: parseOptionalMetric(jitTime),
-        classesLoaded: parseOptionalMetric(classesLoaded),
+        classesLoaded: loadedClasses,
         classesUnloaded: parseOptionalMetric(classesUnloaded),
         classLoadTimeSeconds: parseOptionalMetric(classTime),
+        // Preserve chart availability: JIT/classes require their primary counter.
+        hasGcData: gcTimeSeconds !== null,
+        hasJitData: jitCompiledMethods !== null,
+        hasClassData: loadedClasses !== null,
         raw: {
             heapUsedMb: heapUsed,
             heapCapMb: heapCap,

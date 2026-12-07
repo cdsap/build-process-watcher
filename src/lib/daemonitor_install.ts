@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as core from '@actions/core';
 import { getExecOutput } from '@actions/exec';
+import { daemonitorBinaryNames } from './daemonitor_codec';
 
 export const DAEMONITOR_VERSION = '1.4.1';
 
@@ -25,6 +26,14 @@ export const DAEMONITOR_RELEASES: Record<string, DaemonitorReleaseAsset> = {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-macos-x64.zip`,
         sha256: '0d124c64f901096bca95cae3e76eee2f903d89331c12b9b7f3e0d87bfb2b7094',
     },
+    'linux-arm64': {
+        url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-linux-arm64.zip`,
+        sha256: '8830ed902d8bdd766342ff7af8573d43eab1b3c31ef9fd4323417ff7d13be85e',
+    },
+    'win32-x64': {
+        url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-windows-x64.zip`,
+        sha256: '904957ca77ba2e2ef87517e60fe160fddd762a7fd549228fc213428a72bf28dc',
+    },
 };
 
 export interface InstallDaemonitorOptions {
@@ -40,12 +49,13 @@ function isSupportedVersion(version: string): boolean {
     return Boolean(match && (Number(match[1]) > 3 || (Number(match[1]) === 3 && Number(match[2]) >= 3)));
 }
 
-async function verifyInstalledBinDir(binDir: string): Promise<string> {
-    for (const name of ['daemonitor-cli', 'daemonitor-cored']) {
+async function verifyInstalledBinDir(binDir: string, platform: NodeJS.Platform): Promise<string> {
+    const [cliName] = daemonitorBinaryNames(platform);
+    for (const name of daemonitorBinaryNames(platform)) {
         const filePath = path.join(binDir, name);
         fs.accessSync(filePath, fs.constants.X_OK);
     }
-    const output = await getExecOutput(path.join(binDir, 'daemonitor-cli'), ['--version'], { silent: true });
+    const output = await getExecOutput(path.join(binDir, cliName), ['--version'], { silent: true });
     const version = output.stdout.trim();
     if (!isSupportedVersion(version)) {
         throw new Error(`Daemonitor CLI 1.3.3 or later within 1.x is required (found "${version || 'unknown'}").`);
@@ -58,9 +68,14 @@ async function extractZip(archivePath: string, destinationDir: string): Promise<
         await getExecOutput('unzip', ['-qo', archivePath, '-d', destinationDir], { silent: true });
         return;
     } catch {
-        // Minimal Docker containers may omit unzip; fall back to Python's stdlib zipfile.
+        // Windows release zips use backslashes, which unzip rejects. Python normalizes them.
     }
-    await getExecOutput('python3', ['-m', 'zipfile', '-e', archivePath, destinationDir], { silent: true });
+    const extractor = [
+        path.join(__dirname, '..', 'scripts', 'extract-daemonitor-zip.py'),
+        path.join(__dirname, '..', '..', 'scripts', 'extract-daemonitor-zip.py'),
+    ].find(candidate => fs.existsSync(candidate));
+    if (!extractor) throw new Error('Daemonitor zip extractor is missing from the Action checkout');
+    await getExecOutput('python3', [extractor, archivePath, destinationDir], { silent: true });
 }
 
 async function downloadRelease(url: string, fetcher: typeof fetch): Promise<Buffer> {
@@ -82,20 +97,16 @@ async function downloadRelease(url: string, fetcher: typeof fetch): Promise<Buff
     );
 }
 
-function locateExtractedBinDir(extractDir: string): string {
+function locateExtractedBinDir(extractDir: string, names: readonly [string, string]): string {
     const candidates: string[] = [extractDir, path.join(extractDir, 'bin')];
     for (const entry of fs.readdirSync(extractDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
         const child = path.join(extractDir, entry.name);
         candidates.push(child, path.join(child, 'bin'));
     }
-    const found = candidates.find(dir =>
-        fs.existsSync(path.join(dir, 'daemonitor-cli')) && fs.existsSync(path.join(dir, 'daemonitor-cored'))
-    );
+    const found = candidates.find(dir => names.every(name => fs.existsSync(path.join(dir, name))));
     if (found) return found;
-    const missing = ['daemonitor-cli', 'daemonitor-cored'].filter(name =>
-        !candidates.some(dir => fs.existsSync(path.join(dir, name)))
-    );
+    const missing = names.filter(name => !candidates.some(dir => fs.existsSync(path.join(dir, name))));
     throw new Error(`Daemonitor archive is missing ${missing.join(', ') || 'expected binaries'}`);
 }
 
@@ -105,7 +116,7 @@ export async function installDaemonitor(options: InstallDaemonitorOptions = {}):
     const key = `${platform}-${arch}`;
     const release = DAEMONITOR_RELEASES[key];
     if (!release) {
-        throw new Error(`No prebuilt Daemonitor release is available for ${key}. Set daemonitor_bin_dir or collector: shell.`);
+        throw new Error(`No prebuilt Daemonitor release is available for ${key}. Set daemonitor_bin_dir to a matching CLI and Core pair.`);
     }
 
     const cacheRoot = options.cacheRoot ?? process.env.RUNNER_TOOL_CACHE ?? os.tmpdir();
@@ -114,7 +125,7 @@ export async function installDaemonitor(options: InstallDaemonitorOptions = {}):
 
     if (fs.existsSync(cachedBinDir)) {
         try {
-            const version = await verifyInstalledBinDir(cachedBinDir);
+            const version = await verifyInstalledBinDir(cachedBinDir, platform);
             core.info(`Using cached Daemonitor CLI ${version} from ${cachedBinDir}`);
             return cachedBinDir;
         } catch {
@@ -142,14 +153,15 @@ export async function installDaemonitor(options: InstallDaemonitorOptions = {}):
         fs.writeFileSync(archivePath, archiveBytes);
         await (options.extractor ?? extractZip)(archivePath, extractDir);
 
-        const extractedBinDir = locateExtractedBinDir(extractDir);
-        for (const name of ['daemonitor-cli', 'daemonitor-cored']) {
+        const binaryNames = daemonitorBinaryNames(platform);
+        const extractedBinDir = locateExtractedBinDir(extractDir, binaryNames);
+        for (const name of binaryNames) {
             const target = path.join(stagedBinDir, name);
             fs.copyFileSync(path.join(extractedBinDir, name), target);
             fs.chmodSync(target, 0o755);
         }
 
-        const version = await verifyInstalledBinDir(stagedBinDir);
+        const version = await verifyInstalledBinDir(stagedBinDir, platform);
         fs.rmSync(installRoot, { recursive: true, force: true });
         try {
             fs.renameSync(normalizedRoot, installRoot);

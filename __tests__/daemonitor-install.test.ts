@@ -122,9 +122,19 @@ describe('automatic Daemonitor installation', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('publishes archives for every Daemonitor 1.4.1 CLI platform', () => {
+    expect(Object.keys(DAEMONITOR_RELEASES).sort()).toEqual([
+      'darwin-arm64',
+      'darwin-x64',
+      'linux-arm64',
+      'linux-x64',
+      'win32-x64',
+    ]);
+  });
+
   it('rejects unsupported runner architectures cleanly', async () => {
     await expect(
-      installDaemonitor({ platform: 'linux', arch: 'arm64', cacheRoot, fetcher: okFetcher() })
+      installDaemonitor({ platform: 'win32', arch: 'arm64', cacheRoot, fetcher: okFetcher() })
     ).rejects.toThrow(/No prebuilt Daemonitor release/);
   });
 

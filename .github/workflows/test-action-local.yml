@@ -31,7 +31,6 @@ jobs:
         uses: ./
         with:
           remote_monitoring: 'false'
-          collector: shell
           debug: 'true'
           interval: '2'
 
@@ -111,7 +110,6 @@ jobs:
         uses: ./
         with:
           remote_monitoring: 'false'
-          collector: shell
           debug: 'false'
           interval: '2'
 
@@ -194,7 +192,6 @@ jobs:
         uses: ./
         with:
           remote_monitoring: 'false'
-          collector: shell
           debug: 'true'
           disable_summary_output: 'true'
           interval: '2'
@@ -338,7 +335,6 @@ jobs:
           BACKEND_URL: 'https://example.invalid'
         with:
           remote_monitoring: 'true'
-          collector: shell
           debug: 'true'
           interval: '2'
 

@@ -13,17 +13,16 @@ const sample = (extra = {}) => ({ pid: 42, start_time_ms: 1000, sampled_at_ms: 6
 describe('collector selection', () => {
   it('defaults supported runners to Daemonitor without requiring preinstalled binaries', () => {
     expect(resolveCollector('', '', 'linux', 'x64')).toEqual({ kind: 'daemonitor' });
+    expect(resolveCollector('', '', 'linux', 'arm64')).toEqual({ kind: 'daemonitor' });
     expect(resolveCollector('', '', 'darwin', 'arm64')).toEqual({ kind: 'daemonitor' });
     expect(resolveCollector('', '', 'darwin', 'x64')).toEqual({ kind: 'daemonitor' });
+    expect(resolveCollector('', '', 'win32', 'x64')).toEqual({ kind: 'daemonitor' });
     expect(resolveCollector('daemonitor', '', 'linux', 'x64')).toEqual({ kind: 'daemonitor' });
   });
-  it('preserves the shell collector on runners without Homebrew native support', () => {
-    expect(resolveCollector('', '', 'win32', 'x64')).toEqual({ kind: 'shell' });
-    expect(resolveCollector('', '', 'linux', 'arm64')).toEqual({ kind: 'shell' });
-    expect(() => resolveCollector('daemonitor', '', 'win32', 'x64')).toThrow(/Linux and macOS/);
-  });
-  it('keeps explicit shell selection and rejects typos or invalid binary overrides', () => {
-    expect(resolveCollector('shell', '/does/not/exist')).toEqual({ kind: 'shell' });
+  it('rejects the shell collector and runners Daemonitor 1.4.1 does not publish', () => {
+    expect(() => resolveCollector('shell', '')).toThrow(/shell collector has been removed/);
+    expect(() => resolveCollector('', '', 'win32', 'arm64')).toThrow(/does not support win32-arm64/);
+    expect(() => resolveCollector('', '', 'linux', 'ppc64')).toThrow(/does not support linux-ppc64/);
     expect(() => resolveCollector('deamonitor', '')).toThrow(/collector/);
     expect(() => resolveCollector('daemonitor', '/does/not/exist')).toThrow();
   });

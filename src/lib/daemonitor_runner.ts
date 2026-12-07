@@ -11,6 +11,7 @@ import {
     NATIVE_PROCESS_NAMES,
     NativeProcess,
     NativeSnapshot,
+    daemonitorBinaryNames,
     encodeSnapshot,
     isNonNegativeNumber,
     metricRequests,
@@ -54,7 +55,7 @@ export function nativeRequest<T>(socketPath: string, route: string): Promise<T> 
 export async function startDaemonitor(config: Omit<DaemonitorConfig, 'stateDir'>, entry: string): Promise<string> {
     if (!isNonNegativeNumber(config.interval) || config.interval <= 0) throw new Error('interval must be positive');
     const binaryHashes = Object.fromEntries(
-        ['daemonitor-cli', 'daemonitor-cored'].map(name => [
+        daemonitorBinaryNames().map(name => [
             name,
             createHash('sha256').update(fs.readFileSync(path.join(config.binDir, name))).digest('hex'),
         ])
@@ -134,7 +135,13 @@ export async function stopDaemonitor(stateDir: string): Promise<{ config: Daemon
 
     if (!fs.existsSync(done)) {
         const { pid } = readJson<{ pid?: number }>(path.join(stateDir, 'worker.json'));
-        if (pid) {
+        if (pid && process.platform === 'win32') {
+            killRecordedProcess(pid);
+            if (fs.existsSync(path.join(stateDir, 'ready.json'))) {
+                const ready = readJson<{ corePid?: number }>(path.join(stateDir, 'ready.json'));
+                killRecordedProcess(ready.corePid);
+            }
+        } else if (pid) {
             // The unique config argument prevents signalling a different process after PID reuse.
             try {
                 const command = execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
@@ -175,8 +182,26 @@ async function terminate(child: ChildProcess | undefined): Promise<void> {
     clearTimeout(timer);
 }
 
+function coreEndpoint(stateDir: string): string {
+    if (process.platform === 'win32') {
+        const name = path.basename(stateDir).replace(/[^a-zA-Z0-9_-]/g, '') || 'bpw';
+        return `\\\\.\\pipe\\bpw-${name}`;
+    }
+    return path.join(stateDir, 'core.sock');
+}
+
+function killRecordedProcess(pid: number | undefined): void {
+    if (!pid || process.platform !== 'win32') return;
+    try {
+        process.kill(pid);
+    } catch {
+        /* An already exited process needs no signal. */
+    }
+}
+
 export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
-    const socket = path.join(config.stateDir, 'core.sock');
+    const socket = coreEndpoint(config.stateDir);
+    const [cliName, coreName] = daemonitorBinaryNames();
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = resolveProcessInfoPath(config.logFile);
     let stopped = false;
@@ -219,7 +244,7 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
 
     try {
         coreProcess = spawn(
-            path.join(config.binDir, 'daemonitor-cored'),
+            path.join(config.binDir, coreName),
             [
                 '-socket',
                 socket,
@@ -257,7 +282,7 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
         if (!healthy) throw new Error('Daemonitor core health check failed');
 
         watcher = spawn(
-            path.join(config.binDir, 'daemonitor-cli'),
+            path.join(config.binDir, cliName),
             ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'],
             { stdio: ['ignore', 'pipe', 'inherit'] }
         );

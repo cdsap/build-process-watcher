@@ -1,21 +1,10 @@
-# Compare shell and Daemonitor collectors
+# Daemonitor collector
 
-BPW defaults to Daemonitor on Linux x64 and macOS, automatically downloading the pinned `1.4.1` release archive (`daemonitor-cli` and `daemonitor-cored`) with SHA-256 verification and runner tool-cache reuse. Set `collector: shell` to use the legacy collector for comparison. Windows and other runner architectures default to shell because automatic native installation is not supported there. Run the collectors in separate jobs against the same workload commit. Running both monitors over one build is useful for collection debugging, but cannot measure each collector's build overhead independently.
+BPW collects with Daemonitor 1.4.1 on Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64. The Action downloads the pinned release archive (`daemonitor-cli` and `daemonitor-cored`) with SHA-256 verification and runner tool-cache reuse. The shell collector is no longer available, and runners outside that set fail.
 
-## Manual comparison workflow
+## Installation
 
-Once these workflow changes are available on the repository's default branch, run **Compare BPW collectors** (`.github/workflows/collector-comparison.yml`) and select the BPW branch/ref to test. Provide:
-
-- Public workload repository and ref.
-- The build command to execute in that checkout, such as `./gradlew assemble --no-daemon`.
-- Java version, identical for both jobs.
-- Optional remote monitoring and BigQuery export flags.
-
-The workflow resolves the workload ref once and passes that immutable SHA to both jobs. Both use Ubuntu, the same JDK, command, and five-second observation interval. Runner hardware, dependency downloads, and cache state can still vary; repeated runs with controlled cache conditions are needed for performance conclusions.
-
-The Action downloads the pinned `1.4.1` release archive from `cdsap/daemonitor` GitHub Releases, verifies its SHA-256 checksum, extracts both `daemonitor-cli` and `daemonitor-cored` into the runner tool cache, and checks that `daemonitor-cli --version` is **1.3.3 or later within 1.x**. No Homebrew installation, Daemonitor source checkout, Go toolchain, or workflow installation step is needed (and it works inside Linux x64 Docker container jobs). Installation or startup failure fails the Action; it does not silently select shell.
-
-Each run ID ends in `shell` or `daemonitor`. The comparison workflow sets `BPW_ARTIFACT_SUFFIX=-<collector>` so matrix jobs upload distinct artifacts (`build_process_watcher-compare-<attempt>-shell` and `build_process_watcher-compare-<attempt>-daemonitor`) without changing the default artifact name (`build_process_watcher-<job>-<attempt>`) for normal workflows. JSON report filenames also include the distinct run ID. Compare those exported JSON files using BPW's existing compare/import flow.
+The Action downloads the pinned `1.4.1` release archive from `cdsap/daemonitor` GitHub Releases, verifies its SHA-256 checksum, extracts both `daemonitor-cli` and `daemonitor-cored` into the runner tool cache, and checks that `daemonitor-cli --version` is **1.3.3 or later within 1.x**. No Homebrew installation, Daemonitor source checkout, Go toolchain, or workflow installation step is needed, including inside Linux x64 Docker container jobs. Installation or startup failure fails the Action.
 
 With remote monitoring enabled, both variants use the same BPW backend. Configure repository variables `BPW_BACKEND_URL` and `BPW_FRONTEND_URL` for custom endpoints, or leave them unset to use BPW's existing defaults. `export_to_bigquery` requires remote monitoring and a backend with BigQuery export configured.
 
@@ -33,7 +22,7 @@ Set up your JDK, then start BPW. Homebrew is preinstalled on GitHub-hosted Ubunt
 - run: ./gradlew assemble --no-daemon
 ```
 
-Set `collector: daemonitor` explicitly when desired; it is optional on runners with automatic native support. Set `daemonitor_bin_dir` only to bypass installation with a preinstalled matching CLI/core pair. Leave `daemonitor_source_commit` unset for Homebrew releases. BPW records the hashes of both binaries in the collector artifact. Native collection supports Linux and macOS; Windows retains the shell path.
+Set `daemonitor_bin_dir` only to bypass installation with a preinstalled matching CLI and Core pair. Leave `daemonitor_source_commit` unset for release archives. BPW records the hashes of both binaries in the collector artifact. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64.
 
 For unreleased development only, `scripts/build-daemonitor.sh <full-source-commit> <output-bin-dir>` remains available. Set `daemonitor_source_commit` only for those builds: BPW verifies the recorded SHA and both binary hashes against the helper's `build-info.json`.
 
@@ -45,7 +34,7 @@ BPW writes requests to a local outbox before uploading. Successful acknowledgeme
 
 At the Action post-step, BPW requests collector shutdown, drains pending data (retrying transient upload errors with short backoff), and only then uses its existing authenticated finish endpoint. That endpoint stores completion in Firestore and schedules the optional BigQuery export. If delivery remains incomplete or the collector failed, the post-step emits a warning, archives the Daemonitor diagnostic/outbox files, and leaves the run explicitly unfinished without failing the user's CI build. The backend's existing stale-run auto-finish policy still applies; this is not a guarantee of eventual delivery after a runner disappears. Raw capture/outbox artifacts make a partial run inspectable.
 
-Explicit shell selection retains its existing behavior. Selecting Daemonitor never silently falls back to shell, so a failed variant cannot masquerade as the control.
+A failed Daemonitor install or startup fails the Action. There is no shell fallback.
 
 ## Metric compatibility limits
 

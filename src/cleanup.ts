@@ -246,7 +246,7 @@ async function run() {
     const isTrapHandler = process.env.CLEANUP_FROM_TRAP === 'true';
     let resolvedLogFile: string | null = null;
     let collectorUploadsComplete = true;
-    const collector = core.getState('collector') || process.env.BPW_COLLECTOR || 'shell';
+    const collector = core.getState('collector') || process.env.BPW_COLLECTOR || 'daemonitor';
     const daemonitorState = core.getState('daemonitor_state_dir') || process.env.BPW_DAEMONITOR_STATE_DIR;
     const collectorArtifacts: string[] = [];
     
@@ -276,16 +276,6 @@ async function run() {
                     fs.copyFileSync(file, destination);
                     collectorArtifacts.push(destination);
                 }
-            }
-        } else try {
-            const pid = fs.readFileSync('monitor.pid', 'utf8').trim();
-            process.kill(parseInt(pid));
-            if (debugMode) {
-                console.log(`Killed monitor process with PID ${pid}`);
-            }
-        } catch (error) {
-            if (debugMode) {
-                console.log('No monitor process found to kill');
             }
         }
 

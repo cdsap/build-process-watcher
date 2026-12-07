@@ -18,26 +18,38 @@ export const isNonNegativeNumber = (v: unknown): v is number =>
 const isMetricTimestamp = (value: unknown): value is number =>
     isNonNegativeNumber(value) && Number.isSafeInteger(value) && value > 0;
 
+export function daemonitorSupports(platform: NodeJS.Platform, arch: string): boolean {
+    return (
+        (platform === 'linux' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'win32' && arch === 'x64')
+    );
+}
+
+export function daemonitorBinaryNames(platform: NodeJS.Platform = process.platform): readonly [string, string] {
+    return platform === 'win32'
+        ? ['daemonitor-cli.exe', 'daemonitor-cored.exe']
+        : ['daemonitor-cli', 'daemonitor-cored'];
+}
+
 export function resolveCollector(
     value: string,
     binDir: string,
     platform: NodeJS.Platform = process.platform,
     arch: string = process.arch
-): { kind: 'shell' } | { kind: 'daemonitor'; binDir?: string } {
-    if (!value) {
-        const nativeSupported =
-            (platform === 'linux' && arch === 'x64') ||
-            (platform === 'darwin' && ['arm64', 'x64'].includes(arch));
-        value = nativeSupported ? 'daemonitor' : 'shell';
+): { kind: 'daemonitor'; binDir?: string } {
+    if (value === 'shell') {
+        throw new Error('The shell collector has been removed. Build Process Watcher collects with Daemonitor.');
     }
-    if (value === 'shell') return { kind: 'shell' };
-    if (value !== 'daemonitor') throw new Error('collector must be shell or daemonitor');
-    if (platform !== 'linux' && platform !== 'darwin') {
-        throw new Error('The Daemonitor BPW collector currently supports Linux and macOS');
+    if (value && value !== 'daemonitor') throw new Error('collector must be daemonitor');
+    if (!daemonitorSupports(platform, arch)) {
+        throw new Error(
+            `Daemonitor does not support ${platform}-${arch}. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64.`
+        );
     }
     if (!binDir) return { kind: 'daemonitor' };
     const absolute = path.resolve(binDir);
-    for (const file of ['daemonitor-cli', 'daemonitor-cored']) {
+    for (const file of daemonitorBinaryNames(platform)) {
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
     }
     return { kind: 'daemonitor', binDir: absolute };

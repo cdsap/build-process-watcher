@@ -60,7 +60,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 | Input | Description | Default |
 | --- | --- | --- |
-| `collector` | `daemonitor` or `shell` collector | `daemonitor` on Linux x64/macOS; `shell` on other runners |
+| `collector` | Must be `daemonitor` or empty. Other runners fail. | Daemonitor 1.4.1 on Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64 |
 | `daemonitor_bin_dir` | Optional directory containing both native Daemonitor executables; otherwise downloaded automatically with SHA-256 verification | — |
 | `daemonitor_source_commit` | Verify a full source commit and binary hashes using `build-info.json` | — |
 | `remote_monitoring` | Enable live cloud dashboard (24-hour retention). Set `BACKEND_URL` / `FRONTEND_URL` env vars for custom hosts. | `false` |
@@ -110,7 +110,7 @@ act -W .github/workflows/test-action-local.yml -j local-mode
 
 ## Collector (Daemonitor)
 
-On Linux x64 and macOS, the Action defaults to **Daemonitor** and automatically downloads the verified 1.4.1 release archive (`daemonitor-cli` + `daemonitor-cored`) from GitHub Releases into the runner tool cache — no Homebrew or extra setup step required, including inside Docker container jobs. Windows and other architectures default to the shell collector; set `collector: shell` explicitly to use it on any runner, or pass `daemonitor_bin_dir` for preinstalled binaries.
+The Action collects with **Daemonitor 1.4.1** and downloads the verified release archive (`daemonitor-cli` and `daemonitor-cored`) from GitHub Releases into the runner tool cache. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64. Any other runner fails the Action. Pass `daemonitor_bin_dir` only to use a preinstalled pair of those binaries.
 
 BPW retains authentication, local reports, backend uploads, and run completion: see [collector setup and compatibility](docs/testing/collector-comparison.md).
 

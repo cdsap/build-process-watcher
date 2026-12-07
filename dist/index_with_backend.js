@@ -25812,14 +25812,11 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 const daemonitor_1 = __nccwpck_require__(5947);
 const daemonitor_install_1 = __nccwpck_require__(6215);
 const core = __importStar(__nccwpck_require__(7484));
-const exec = __importStar(__nccwpck_require__(5236));
 const fs = __importStar(__nccwpck_require__(9896));
 const path = __importStar(__nccwpck_require__(6928));
 const os = __importStar(__nccwpck_require__(857));
 const action_config_1 = __nccwpck_require__(4838);
 const monitoring_features_1 = __nccwpck_require__(4647);
-const monitor_spawn_1 = __nccwpck_require__(1677);
-const monitoring_process_1 = __nccwpck_require__(7719);
 async function run() {
     try {
         const collector = (0, daemonitor_1.resolveCollector)(core.getInput('collector'), core.getInput('daemonitor_bin_dir'));
@@ -25932,113 +25929,22 @@ async function run() {
         core.setOutput('prediction_throttle_s', String(predictionThrottleS));
         core.setOutput('freshness_diagnostics', freshnessDiagnostics.toString());
         core.setOutput('collector', collector.kind);
-        if (collector.kind === 'daemonitor') {
-            const sourceCommit = core.getInput('daemonitor_source_commit') || undefined;
-            if (sourceCommit && !collector.binDir)
-                throw new Error('daemonitor_source_commit requires daemonitor_bin_dir from a source build');
-            const binDir = collector.binDir || await (0, daemonitor_install_1.installDaemonitor)();
-            const stateDir = await (0, daemonitor_1.startDaemonitor)({
-                binDir, logFile: logFilePath, runId, interval: Number(interval),
-                backendUrl: useBackend ? backendUrl : '', exportToBigquery, predictionMode, predictionTarget, predictionThrottleS, freshnessDiagnostics,
-                sourceCommit,
-            }, path.join(__dirname, 'daemonitor.js'));
-            core.saveState('collector', collector.kind);
-            core.exportVariable('BPW_COLLECTOR', collector.kind);
-            core.saveState('daemonitor_state_dir', stateDir);
-            core.exportVariable('BPW_DAEMONITOR_STATE_DIR', stateDir);
-            core.info(`Daemonitor collection started for ${runId}`);
-            if (enableBackend && frontendUrl)
-                core.info(`Dashboard: ${frontendUrl}`);
-            return;
-        }
+        const sourceCommit = core.getInput('daemonitor_source_commit') || undefined;
+        if (sourceCommit && !collector.binDir)
+            throw new Error('daemonitor_source_commit requires daemonitor_bin_dir from a source build');
+        const binDir = collector.binDir || await (0, daemonitor_install_1.installDaemonitor)();
+        const stateDir = await (0, daemonitor_1.startDaemonitor)({
+            binDir, logFile: logFilePath, runId, interval: Number(interval),
+            backendUrl: useBackend ? backendUrl : '', exportToBigquery, predictionMode, predictionTarget, predictionThrottleS, freshnessDiagnostics,
+            sourceCommit,
+        }, path.join(__dirname, 'daemonitor.js'));
         core.saveState('collector', collector.kind);
         core.exportVariable('BPW_COLLECTOR', collector.kind);
-        // Always show the dashboard URL when remote monitoring is enabled (regardless of debug mode)
-        if (enableBackend && frontendUrl) {
-            core.info(`🌐 Dashboard URL: ${frontendUrl}`);
-        }
-        // Start monitoring
-        const monitoringScript = 'monitor_with_backend.sh';
-        if (debugMode) {
-            core.info(`📜 Using monitoring script: ${monitoringScript}`);
-        }
-        if (enableBackend && backendUrl) {
-            if (debugMode) {
-                core.info(`🔥 BACKEND INTEGRATION ACTIVE - Data will be sent to: ${backendUrl}`);
-                core.info(`📊 Run data will be stored in Firestore with ID: ${runId}`);
-            }
-        }
-        else {
-            if (debugMode) {
-                core.info(`📝 LOCAL LOGGING MODE - Data will be saved to: ${logFilePath}`);
-            }
-        }
-        const actionDir = __dirname;
-        const launchPlan = (0, monitoring_process_1.createMonitoringProcessLaunchPlan)({
-            actionDir,
-            interval,
-            backendUrl,
-            runId,
-            logFilePath,
-            defaultLogFile,
-            debugMode,
-            exportToBigquery,
-            predictionMode,
-            predictionTarget,
-            predictionThrottleS,
-            freshnessDiagnostics,
-            enableBackend,
-        });
-        const scriptPath = launchPlan.scriptPath;
-        // Check if script exists
-        if (!fs.existsSync(scriptPath)) {
-            core.setFailed(`❌ Monitor script not found: ${scriptPath}`);
-            return;
-        }
-        // Make the script executable on POSIX; Windows launches via bash instead
-        if ((0, monitor_spawn_1.shouldMakeScriptExecutable)()) {
-            try {
-                await exec.exec('chmod', ['+x', scriptPath]);
-                if (debugMode) {
-                    core.info(`✅ Made script executable: ${scriptPath}`);
-                }
-            }
-            catch (error) {
-                core.warning(`⚠️  Could not make script executable: ${error}`);
-            }
-        }
-        if (debugMode) {
-            core.info(`▶️  Executing: ${launchPlan.command} ${launchPlan.args.join(' ')}`);
-        }
-        if (enableBackend && backendUrl) {
-            if (debugMode) {
-                core.info(`🔄 Starting backend monitoring process...`);
-            }
-        }
-        else {
-            if (debugMode) {
-                core.info(`🔄 Starting local monitoring process...`);
-            }
-        }
-        (0, monitoring_process_1.startMonitoringProcess)(launchPlan, debugMode);
-        if (enableBackend && backendUrl) {
-            if (debugMode) {
-                core.info('✅ Backend monitoring started in background');
-                core.info(`📈 Check your dashboard for run ID: ${runId}`);
-                core.info(`🔄 Monitoring will continue until the job completes`);
-                core.info(`🔄 Note: If remote monitoring connection fails, monitoring will fall back to local mode`);
-            }
-            else {
-                core.info(`🔄 Note: If remote monitoring connection fails, monitoring will fall back to local mode`);
-            }
-        }
-        else {
-            if (debugMode) {
-                core.info('✅ Local monitoring started in background');
-                core.info(`📁 Check log file: ${logFilePath}`);
-                core.info(`🔄 Monitoring will continue until the job completes`);
-            }
-        }
+        core.saveState('daemonitor_state_dir', stateDir);
+        core.exportVariable('BPW_DAEMONITOR_STATE_DIR', stateDir);
+        core.info(`Daemonitor collection started for ${runId}`);
+        if (enableBackend && frontendUrl)
+            core.info(`Dashboard: ${frontendUrl}`);
     }
     catch (error) {
         if (error instanceof Error) {
@@ -26120,6 +26026,8 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.isNonNegativeNumber = exports.NATIVE_PROCESS_NAMES = exports.DAEMONITOR_HEADER = void 0;
+exports.daemonitorSupports = daemonitorSupports;
+exports.daemonitorBinaryNames = daemonitorBinaryNames;
 exports.resolveCollector = resolveCollector;
 exports.encodeSnapshot = encodeSnapshot;
 exports.metricRequests = metricRequests;
@@ -26137,23 +26045,29 @@ exports.NATIVE_PROCESS_NAMES = {
 const isNonNegativeNumber = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 exports.isNonNegativeNumber = isNonNegativeNumber;
 const isMetricTimestamp = (value) => (0, exports.isNonNegativeNumber)(value) && Number.isSafeInteger(value) && value > 0;
+function daemonitorSupports(platform, arch) {
+    return ((platform === 'linux' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'darwin' && (arch === 'x64' || arch === 'arm64')) ||
+        (platform === 'win32' && arch === 'x64'));
+}
+function daemonitorBinaryNames(platform = process.platform) {
+    return platform === 'win32'
+        ? ['daemonitor-cli.exe', 'daemonitor-cored.exe']
+        : ['daemonitor-cli', 'daemonitor-cored'];
+}
 function resolveCollector(value, binDir, platform = process.platform, arch = process.arch) {
-    if (!value) {
-        const nativeSupported = (platform === 'linux' && arch === 'x64') ||
-            (platform === 'darwin' && ['arm64', 'x64'].includes(arch));
-        value = nativeSupported ? 'daemonitor' : 'shell';
+    if (value === 'shell') {
+        throw new Error('The shell collector has been removed. Build Process Watcher collects with Daemonitor.');
     }
-    if (value === 'shell')
-        return { kind: 'shell' };
-    if (value !== 'daemonitor')
-        throw new Error('collector must be shell or daemonitor');
-    if (platform !== 'linux' && platform !== 'darwin') {
-        throw new Error('The Daemonitor BPW collector currently supports Linux and macOS');
+    if (value && value !== 'daemonitor')
+        throw new Error('collector must be daemonitor');
+    if (!daemonitorSupports(platform, arch)) {
+        throw new Error(`Daemonitor does not support ${platform}-${arch}. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64.`);
     }
     if (!binDir)
         return { kind: 'daemonitor' };
     const absolute = path.resolve(binDir);
-    for (const file of ['daemonitor-cli', 'daemonitor-cored']) {
+    for (const file of daemonitorBinaryNames(platform)) {
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
     }
     return { kind: 'daemonitor', binDir: absolute };
@@ -26324,6 +26238,7 @@ const os = __importStar(__nccwpck_require__(857));
 const path = __importStar(__nccwpck_require__(6928));
 const core = __importStar(__nccwpck_require__(7484));
 const exec_1 = __nccwpck_require__(5236);
+const daemonitor_codec_1 = __nccwpck_require__(8374);
 exports.DAEMONITOR_VERSION = '1.4.1';
 exports.DAEMONITOR_RELEASES = {
     'linux-x64': {
@@ -26338,17 +26253,26 @@ exports.DAEMONITOR_RELEASES = {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-macos-x64.zip`,
         sha256: '0d124c64f901096bca95cae3e76eee2f903d89331c12b9b7f3e0d87bfb2b7094',
     },
+    'linux-arm64': {
+        url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-linux-arm64.zip`,
+        sha256: '8830ed902d8bdd766342ff7af8573d43eab1b3c31ef9fd4323417ff7d13be85e',
+    },
+    'win32-x64': {
+        url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-windows-x64.zip`,
+        sha256: '904957ca77ba2e2ef87517e60fe160fddd762a7fd549228fc213428a72bf28dc',
+    },
 };
 function isSupportedVersion(version) {
     const match = /^1\.(\d+)\.(\d+)$/.exec(version.trim());
     return Boolean(match && (Number(match[1]) > 3 || (Number(match[1]) === 3 && Number(match[2]) >= 3)));
 }
-async function verifyInstalledBinDir(binDir) {
-    for (const name of ['daemonitor-cli', 'daemonitor-cored']) {
+async function verifyInstalledBinDir(binDir, platform) {
+    const [cliName] = (0, daemonitor_codec_1.daemonitorBinaryNames)(platform);
+    for (const name of (0, daemonitor_codec_1.daemonitorBinaryNames)(platform)) {
         const filePath = path.join(binDir, name);
         fs.accessSync(filePath, fs.constants.X_OK);
     }
-    const output = await (0, exec_1.getExecOutput)(path.join(binDir, 'daemonitor-cli'), ['--version'], { silent: true });
+    const output = await (0, exec_1.getExecOutput)(path.join(binDir, cliName), ['--version'], { silent: true });
     const version = output.stdout.trim();
     if (!isSupportedVersion(version)) {
         throw new Error(`Daemonitor CLI 1.3.3 or later within 1.x is required (found "${version || 'unknown'}").`);
@@ -26361,9 +26285,15 @@ async function extractZip(archivePath, destinationDir) {
         return;
     }
     catch {
-        // Minimal Docker containers may omit unzip; fall back to Python's stdlib zipfile.
+        // Windows release zips use backslashes, which unzip rejects. Python normalizes them.
     }
-    await (0, exec_1.getExecOutput)('python3', ['-m', 'zipfile', '-e', archivePath, destinationDir], { silent: true });
+    const extractor = [
+        path.join(__dirname, '..', 'scripts', 'extract-daemonitor-zip.py'),
+        path.join(__dirname, '..', '..', 'scripts', 'extract-daemonitor-zip.py'),
+    ].find(candidate => fs.existsSync(candidate));
+    if (!extractor)
+        throw new Error('Daemonitor zip extractor is missing from the Action checkout');
+    await (0, exec_1.getExecOutput)('python3', [extractor, archivePath, destinationDir], { silent: true });
 }
 async function downloadRelease(url, fetcher) {
     let lastError;
@@ -26383,7 +26313,7 @@ async function downloadRelease(url, fetcher) {
     }
     throw new Error(`Daemonitor download failed. Ensure network access to GitHub Releases or set daemonitor_bin_dir. ${lastError instanceof Error ? lastError.message : lastError}`);
 }
-function locateExtractedBinDir(extractDir) {
+function locateExtractedBinDir(extractDir, names) {
     const candidates = [extractDir, path.join(extractDir, 'bin')];
     for (const entry of fs.readdirSync(extractDir, { withFileTypes: true })) {
         if (!entry.isDirectory())
@@ -26391,10 +26321,10 @@ function locateExtractedBinDir(extractDir) {
         const child = path.join(extractDir, entry.name);
         candidates.push(child, path.join(child, 'bin'));
     }
-    const found = candidates.find(dir => fs.existsSync(path.join(dir, 'daemonitor-cli')) && fs.existsSync(path.join(dir, 'daemonitor-cored')));
+    const found = candidates.find(dir => names.every(name => fs.existsSync(path.join(dir, name))));
     if (found)
         return found;
-    const missing = ['daemonitor-cli', 'daemonitor-cored'].filter(name => !candidates.some(dir => fs.existsSync(path.join(dir, name))));
+    const missing = names.filter(name => !candidates.some(dir => fs.existsSync(path.join(dir, name))));
     throw new Error(`Daemonitor archive is missing ${missing.join(', ') || 'expected binaries'}`);
 }
 async function installDaemonitor(options = {}) {
@@ -26404,14 +26334,14 @@ async function installDaemonitor(options = {}) {
     const key = `${platform}-${arch}`;
     const release = exports.DAEMONITOR_RELEASES[key];
     if (!release) {
-        throw new Error(`No prebuilt Daemonitor release is available for ${key}. Set daemonitor_bin_dir or collector: shell.`);
+        throw new Error(`No prebuilt Daemonitor release is available for ${key}. Set daemonitor_bin_dir to a matching CLI and Core pair.`);
     }
     const cacheRoot = (_d = (_c = options.cacheRoot) !== null && _c !== void 0 ? _c : process.env.RUNNER_TOOL_CACHE) !== null && _d !== void 0 ? _d : os.tmpdir();
     const installRoot = path.join(cacheRoot, 'bpw-daemonitor', exports.DAEMONITOR_VERSION, key);
     const cachedBinDir = path.join(installRoot, 'bin');
     if (fs.existsSync(cachedBinDir)) {
         try {
-            const version = await verifyInstalledBinDir(cachedBinDir);
+            const version = await verifyInstalledBinDir(cachedBinDir, platform);
             core.info(`Using cached Daemonitor CLI ${version} from ${cachedBinDir}`);
             return cachedBinDir;
         }
@@ -26437,13 +26367,14 @@ async function installDaemonitor(options = {}) {
         fs.mkdirSync(stagedBinDir, { recursive: true });
         fs.writeFileSync(archivePath, archiveBytes);
         await ((_f = options.extractor) !== null && _f !== void 0 ? _f : extractZip)(archivePath, extractDir);
-        const extractedBinDir = locateExtractedBinDir(extractDir);
-        for (const name of ['daemonitor-cli', 'daemonitor-cored']) {
+        const binaryNames = (0, daemonitor_codec_1.daemonitorBinaryNames)(platform);
+        const extractedBinDir = locateExtractedBinDir(extractDir, binaryNames);
+        for (const name of binaryNames) {
             const target = path.join(stagedBinDir, name);
             fs.copyFileSync(path.join(extractedBinDir, name), target);
             fs.chmodSync(target, 0o755);
         }
-        const version = await verifyInstalledBinDir(stagedBinDir);
+        const version = await verifyInstalledBinDir(stagedBinDir, platform);
         fs.rmSync(installRoot, { recursive: true, force: true });
         try {
             fs.renameSync(normalizedRoot, installRoot);
@@ -26740,7 +26671,7 @@ async function startDaemonitor(config, entry) {
     var _a, _b;
     if (!(0, daemonitor_codec_1.isNonNegativeNumber)(config.interval) || config.interval <= 0)
         throw new Error('interval must be positive');
-    const binaryHashes = Object.fromEntries(['daemonitor-cli', 'daemonitor-cored'].map(name => [
+    const binaryHashes = Object.fromEntries((0, daemonitor_codec_1.daemonitorBinaryNames)().map(name => [
         name,
         (0, crypto_1.createHash)('sha256').update(fs.readFileSync(path.join(config.binDir, name))).digest('hex'),
     ]));
@@ -26810,7 +26741,14 @@ async function stopDaemonitor(stateDir) {
     }
     if (!fs.existsSync(done)) {
         const { pid } = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'worker.json'));
-        if (pid) {
+        if (pid && process.platform === 'win32') {
+            killRecordedProcess(pid);
+            if (fs.existsSync(path.join(stateDir, 'ready.json'))) {
+                const ready = (0, daemonitor_outbox_1.readJson)(path.join(stateDir, 'ready.json'));
+                killRecordedProcess(ready.corePid);
+            }
+        }
+        else if (pid) {
             // The unique config argument prevents signalling a different process after PID reuse.
             try {
                 const command = (0, child_process_1.execFileSync)('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
@@ -26853,8 +26791,26 @@ async function terminate(child) {
     await exited;
     clearTimeout(timer);
 }
+function coreEndpoint(stateDir) {
+    if (process.platform === 'win32') {
+        const name = path.basename(stateDir).replace(/[^a-zA-Z0-9_-]/g, '') || 'bpw';
+        return `\\\\.\\pipe\\bpw-${name}`;
+    }
+    return path.join(stateDir, 'core.sock');
+}
+function killRecordedProcess(pid) {
+    if (!pid || process.platform !== 'win32')
+        return;
+    try {
+        process.kill(pid);
+    }
+    catch {
+        /* An already exited process needs no signal. */
+    }
+}
 async function runDaemonitor(config) {
-    const socket = path.join(config.stateDir, 'core.sock');
+    const socket = coreEndpoint(config.stateDir);
+    const [cliName, coreName] = (0, daemonitor_codec_1.daemonitorBinaryNames)();
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = (0, report_1.resolveProcessInfoPath)(config.logFile);
     let stopped = false;
@@ -26892,7 +26848,7 @@ async function runDaemonitor(config) {
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
     const startedAt = Date.now();
     try {
-        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cored'), [
+        coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, coreName), [
             '-socket',
             socket,
             '-db',
@@ -26927,7 +26883,7 @@ async function runDaemonitor(config) {
         }
         if (!healthy)
             throw new Error('Daemonitor core health check failed');
-        watcher = (0, child_process_1.spawn)(path.join(config.binDir, 'daemonitor-cli'), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
+        watcher = (0, child_process_1.spawn)(path.join(config.binDir, cliName), ['ps', '--watch', '--format', 'jsonl', '--poll-interval', `${config.interval}s`, '--socket', socket, '--no-autostart'], { stdio: ['ignore', 'pipe', 'inherit'] });
         watcher.on('error', error => {
             failure = error.message;
             stopped = true;
@@ -27058,6 +27014,9 @@ function parseLogSample(line) {
     const columnCount = parts.length;
     const [timestamp, pid, name, heapUsed, heapCap, rss, gcTime, ...optionalMetrics] = parts;
     const [jitCompiled, jitFailed, jitInvalid, jitTime, classesLoaded, classesUnloaded, classTime,] = optionalMetrics;
+    const gcTimeSeconds = columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null;
+    const jitCompiledMethods = parseOptionalMetric(jitCompiled);
+    const loadedClasses = parseOptionalMetric(classesLoaded);
     return {
         timestamp,
         pid,
@@ -27066,14 +27025,18 @@ function parseLogSample(line) {
         heapCapMb: parseFloat(heapCap.replace('MB', '')),
         rssMb: parseFloat(rss.replace('MB', '')),
         columnCount,
-        gcTimeSeconds: columnCount >= 7 ? parseGcTimeSeconds(gcTime) : null,
-        jitCompiledMethods: parseOptionalMetric(jitCompiled),
+        gcTimeSeconds,
+        jitCompiledMethods,
         jitFailedCompilations: parseOptionalMetric(jitFailed),
         jitInvalidatedCompilations: parseOptionalMetric(jitInvalid),
         jitCompilationTimeSeconds: parseOptionalMetric(jitTime),
-        classesLoaded: parseOptionalMetric(classesLoaded),
+        classesLoaded: loadedClasses,
         classesUnloaded: parseOptionalMetric(classesUnloaded),
         classLoadTimeSeconds: parseOptionalMetric(classTime),
+        // Preserve chart availability: JIT/classes require their primary counter.
+        hasGcData: gcTimeSeconds !== null,
+        hasJitData: jitCompiledMethods !== null,
+        hasClassData: loadedClasses !== null,
         raw: {
             heapUsedMb: heapUsed,
             heapCapMb: heapCap,
@@ -27333,39 +27296,6 @@ function generateCsvReport(logFile, outputFile, hasGcData) {
 
 /***/ }),
 
-/***/ 1677:
-/***/ ((__unused_webpack_module, exports) => {
-
-"use strict";
-
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.resolveMonitorSpawnInvocation = resolveMonitorSpawnInvocation;
-exports.shouldMakeScriptExecutable = shouldMakeScriptExecutable;
-/**
- * Resolve how to launch monitor_with_backend.sh.
- *
- * Windows cannot execute shebang .sh files via child_process.spawn (EFTYPE).
- * GitHub Actions Windows runners include Git Bash on PATH, so invoke via bash.
- */
-function resolveMonitorSpawnInvocation(scriptPath, scriptArgs, platform = process.platform) {
-    if (platform === 'win32') {
-        return {
-            command: 'bash',
-            args: [scriptPath, ...scriptArgs],
-        };
-    }
-    return {
-        command: scriptPath,
-        args: scriptArgs,
-    };
-}
-function shouldMakeScriptExecutable(platform = process.platform) {
-    return platform !== 'win32';
-}
-
-
-/***/ }),
-
 /***/ 4647:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
@@ -27448,110 +27378,6 @@ function resolveMonitoringFeatureFlags(inputs) {
         predictionThrottleS,
         freshnessDiagnostics: inputs.freshnessDiagnosticsRequested === true && useBackend,
     };
-}
-
-
-/***/ }),
-
-/***/ 7719:
-/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
-
-"use strict";
-
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.createMonitoringProcessLaunchPlan = createMonitoringProcessLaunchPlan;
-exports.startMonitoringProcess = startMonitoringProcess;
-const core = __importStar(__nccwpck_require__(7484));
-const child_process_1 = __nccwpck_require__(5317);
-const path = __importStar(__nccwpck_require__(6928));
-const monitor_spawn_1 = __nccwpck_require__(1677);
-const MONITORING_SCRIPT = 'monitor_with_backend.sh';
-function createMonitoringProcessLaunchPlan(inputs, environment = process.env) {
-    const scriptPath = path.join(inputs.actionDir, '..', MONITORING_SCRIPT);
-    const monitorArgs = inputs.enableBackend && inputs.backendUrl
-        ? [inputs.interval, inputs.backendUrl, inputs.runId]
-        : [inputs.interval];
-    const { command, args } = (0, monitor_spawn_1.resolveMonitorSpawnInvocation)(scriptPath, monitorArgs);
-    return {
-        scriptPath,
-        command,
-        args,
-        cwd: path.join(inputs.actionDir, '..'),
-        env: {
-            ...environment,
-            RUN_ID: inputs.runId,
-            LOG_FILE: inputs.logFilePath,
-            BPW_LOG_FILE_DEFAULT: inputs.defaultLogFile.toString(),
-            DEBUG_MODE: inputs.debugMode.toString(),
-            REMOTE_MONITORING: inputs.enableBackend && inputs.backendUrl ? 'true' : 'false',
-            EXPORT_TO_BIGQUERY: inputs.exportToBigquery ? 'true' : 'false',
-            PREDICTION_MODE: inputs.predictionMode,
-            PREDICTION_TARGET: inputs.predictionTarget || 'memory',
-            PREDICTION_THROTTLE_S: String(inputs.predictionThrottleS),
-            FRESHNESS_DIAGNOSTICS: inputs.freshnessDiagnostics ? 'true' : 'false',
-            COLLECT_GC: 'true',
-        },
-        detached: true,
-        stdio: 'inherit',
-    };
-}
-function startMonitoringProcess(plan, debugMode) {
-    const child = (0, child_process_1.spawn)(plan.command, plan.args, {
-        cwd: plan.cwd,
-        env: plan.env,
-        detached: plan.detached,
-        stdio: plan.stdio,
-    });
-    if (debugMode) {
-        core.info(`🔄 Monitoring process started with PID: ${child.pid}`);
-    }
-    child.on('error', (error) => {
-        core.error(`❌ Failed to start monitoring process: ${error.message}`);
-        core.setFailed(`Monitor script failed to start: ${error.message}`);
-    });
-    child.on('exit', (code, signal) => {
-        if (code !== 0) {
-            core.error(`❌ Monitoring process exited with code ${code} and signal ${signal}`);
-        }
-        else {
-            core.info(`✅ Monitoring process completed successfully`);
-        }
-    });
-    child.unref();
-    return child;
 }
 
 
