@@ -126,7 +126,7 @@ async function node(entry, cwd, env, label) {
 }
 const owned = [];
 try {
-  for (const [collector, outage] of [['shell', false], ['daemonitor', false], ['daemonitor', true]]) {
+  for (const [collector, outage] of [['daemonitor', false], ['daemonitor', true]]) {
     const id = `${collector}${outage ? '-outage' : ''}`;
     const directory = path.join(root, id);
     const action = path.join(directory, 'action');
