@@ -110,7 +110,7 @@ act -W .github/workflows/test-action-local.yml -j local-mode
 
 ## Collector (Daemonitor)
 
-On Linux x64 and macOS, the Action defaults to **Daemonitor** and automatically downloads the verified 1.3.3 release archive (`daemonitor-cli` + `daemonitor-cored`) from GitHub Releases into the runner tool cache — no Homebrew or extra setup step required, including inside Docker container jobs. Windows and other architectures default to the shell collector; set `collector: shell` explicitly to use it on any runner, or pass `daemonitor_bin_dir` for preinstalled binaries.
+On Linux x64 and macOS, the Action defaults to **Daemonitor** and automatically downloads the verified 1.4.1 release archive (`daemonitor-cli` + `daemonitor-cored`) from GitHub Releases into the runner tool cache — no Homebrew or extra setup step required, including inside Docker container jobs. Windows and other architectures default to the shell collector; set `collector: shell` explicitly to use it on any runner, or pass `daemonitor_bin_dir` for preinstalled binaries.
 
 BPW retains authentication, local reports, backend uploads, and run completion: see [collector setup and compatibility](docs/testing/collector-comparison.md).
 

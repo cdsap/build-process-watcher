@@ -1,6 +1,6 @@
 # Compare shell and Daemonitor collectors
 
-BPW defaults to Daemonitor on Linux x64 and macOS, automatically downloading the pinned `1.3.3` release archive (`daemonitor-cli` and `daemonitor-cored`) with SHA-256 verification and runner tool-cache reuse. Set `collector: shell` to use the legacy collector for comparison. Windows and other runner architectures default to shell because automatic native installation is not supported there. Run the collectors in separate jobs against the same workload commit. Running both monitors over one build is useful for collection debugging, but cannot measure each collector's build overhead independently.
+BPW defaults to Daemonitor on Linux x64 and macOS, automatically downloading the pinned `1.4.1` release archive (`daemonitor-cli` and `daemonitor-cored`) with SHA-256 verification and runner tool-cache reuse. Set `collector: shell` to use the legacy collector for comparison. Windows and other runner architectures default to shell because automatic native installation is not supported there. Run the collectors in separate jobs against the same workload commit. Running both monitors over one build is useful for collection debugging, but cannot measure each collector's build overhead independently.
 
 ## Manual comparison workflow
 
@@ -13,7 +13,7 @@ Once these workflow changes are available on the repository's default branch, ru
 
 The workflow resolves the workload ref once and passes that immutable SHA to both jobs. Both use Ubuntu, the same JDK, command, and five-second observation interval. Runner hardware, dependency downloads, and cache state can still vary; repeated runs with controlled cache conditions are needed for performance conclusions.
 
-The Action downloads the pinned `1.3.3` release archive from `cdsap/daemonitor` GitHub Releases, verifies its SHA-256 checksum, extracts both `daemonitor-cli` and `daemonitor-cored` into the runner tool cache, and checks that `daemonitor-cli --version` is **1.3.3 or later within 1.x**. No Homebrew installation, Daemonitor source checkout, Go toolchain, or workflow installation step is needed (and it works inside Linux x64 Docker container jobs). Installation or startup failure fails the Action; it does not silently select shell.
+The Action downloads the pinned `1.4.1` release archive from `cdsap/daemonitor` GitHub Releases, verifies its SHA-256 checksum, extracts both `daemonitor-cli` and `daemonitor-cored` into the runner tool cache, and checks that `daemonitor-cli --version` is **1.3.3 or later within 1.x**. No Homebrew installation, Daemonitor source checkout, Go toolchain, or workflow installation step is needed (and it works inside Linux x64 Docker container jobs). Installation or startup failure fails the Action; it does not silently select shell.
 
 Each run ID ends in `shell` or `daemonitor`. The comparison workflow sets `BPW_ARTIFACT_SUFFIX=-<collector>` so matrix jobs upload distinct artifacts (`build_process_watcher-compare-<attempt>-shell` and `build_process_watcher-compare-<attempt>-daemonitor`) without changing the default artifact name (`build_process_watcher-<job>-<attempt>`) for normal workflows. JSON report filenames also include the distinct run ID. Compare those exported JSON files using BPW's existing compare/import flow.
 

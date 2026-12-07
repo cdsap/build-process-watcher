@@ -26324,19 +26324,19 @@ const os = __importStar(__nccwpck_require__(857));
 const path = __importStar(__nccwpck_require__(6928));
 const core = __importStar(__nccwpck_require__(7484));
 const exec_1 = __nccwpck_require__(5236);
-exports.DAEMONITOR_VERSION = '1.3.3';
+exports.DAEMONITOR_VERSION = '1.4.1';
 exports.DAEMONITOR_RELEASES = {
     'linux-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-linux-x64.zip`,
-        sha256: 'b9d90998c410f5dabb71c66039fcde962c9de4ac8d28f472fb47c4ebd9b62c7b',
+        sha256: '3fa38b7abfd644ff212f08cdbd59f3e09eb882b49f2fbeff8637e45622f3a31b',
     },
     'darwin-arm64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-macos-arm64.zip`,
-        sha256: '93d6f989d2a282810a297ca8f13fe5fea8a6a2cbd6a93ed4e231469484b94dba',
+        sha256: '0cac27a8ad517436a56bb1ef9a59ad19917dc6e7f48d45e42a5a14af2297c165',
     },
     'darwin-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-macos-x64.zip`,
-        sha256: '86aef9a5977264f1ec88b0a55dfdd9e5afad25ca86ef50012879fd70d30cda2b',
+        sha256: '0d124c64f901096bca95cae3e76eee2f903d89331c12b9b7f3e0d87bfb2b7094',
     },
 };
 function isSupportedVersion(version) {

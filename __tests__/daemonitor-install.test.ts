@@ -42,7 +42,7 @@ describe('automatic Daemonitor installation', () => {
 
   it('downloads, verifies SHA-256, extracts, caches, and reuses the binaries', async () => {
     const fetcher = okFetcher();
-    execute.mockResolvedValue(result('1.3.3\n'));
+    execute.mockResolvedValue(result(`${DAEMONITOR_VERSION}\n`));
 
     const expectedBinDir = path.join(cacheRoot, 'bpw-daemonitor', DAEMONITOR_VERSION, 'linux-x64', 'bin');
     const first = await installDaemonitor({
@@ -70,13 +70,13 @@ describe('automatic Daemonitor installation', () => {
   });
 
   it('handles release archives with a top-level version directory', async () => {
-    execute.mockResolvedValueOnce(result('1.3.3\n'));
+    execute.mockResolvedValueOnce(result(`${DAEMONITOR_VERSION}\n`));
     const binDir = await installDaemonitor({
       platform: 'linux',
       arch: 'x64',
       cacheRoot,
       fetcher: okFetcher(),
-      extractor: writeFakeBinaries(true, 'daemonitor-cli-1.3.3-linux-x64'),
+      extractor: writeFakeBinaries(true, `daemonitor-cli-${DAEMONITOR_VERSION}`),
     });
     expect(binDir).toBe(path.join(cacheRoot, 'bpw-daemonitor', DAEMONITOR_VERSION, 'linux-x64', 'bin'));
     expect(fs.existsSync(path.join(binDir, 'daemonitor-cli'))).toBe(true);
