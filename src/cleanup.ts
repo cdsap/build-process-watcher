@@ -1,3 +1,4 @@
+import { stopDaemonitor, daemonitorArtifacts } from './lib/daemonitor';
 import { exec, execSync } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
@@ -5,7 +6,7 @@ import * as path from 'path';
 import * as core from '@actions/core';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { generateJsonReport, generateCsvReport } from './lib/report';
+import { generateJsonReport, generateCsvReport, resolveProcessInfoPath } from './lib/report';
 import { generateCombinedMermaidChart, MermaidProcessData } from './lib/mermaid';
 import { generateSvg, generateGcSvg, generateMetricSvg, lastNonNull } from './lib/report_svg';
 import { artifactSummary, existingArtifactPaths, resolveMonitorDebugLogPaths } from './lib/artifacts';
@@ -209,20 +210,25 @@ function cleanupWorkspaceLeftovers(logFile: string | null, debugMode: boolean): 
 
     if (logFile && defaultLogFile) {
         removeIfExists(logFile, debugMode);
-        removeIfExists(logFile.replace(/\.log$/, '.process_info'), debugMode);
+        removeIfExists(resolveProcessInfoPath(logFile), debugMode);
+        removeIfExists(logFile + '.measurements.jsonl', debugMode);
     }
 
     if (workspaceDir && runId && defaultLogFile) {
         const outputSuffix = `-${runId}`;
+        const artifactRunId = runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
         [
             'build_process_watcher.log',
             'build_process_watcher.process_info',
+            'build_process_watcher.log.measurements.jsonl',
             `memory_usage${outputSuffix}.svg`,
             `gc_time${outputSuffix}.svg`,
             `jit_compilation${outputSuffix}.svg`,
             `class_loading${outputSuffix}.svg`,
             `build_process_watcher${outputSuffix}.csv`,
-            `build_process_watcher${outputSuffix}.json`
+            `build_process_watcher${outputSuffix}.json`,
+            ...['collector.json', 'raw.jsonl', 'metadata.jsonl', 'outbox.jsonl', 'progress.json', 'done.json', 'monitor.log']
+                .map(name => `daemonitor-${artifactRunId}-${name}`)
         ].forEach(file => removeIfExists(path.join(workspaceDir, file), debugMode));
     }
 }
@@ -239,13 +245,39 @@ async function run() {
     const debugMode = process.env.DEBUG_MODE === 'true';
     const isTrapHandler = process.env.CLEANUP_FROM_TRAP === 'true';
     let resolvedLogFile: string | null = null;
+    let collectorUploadsComplete = true;
+    const collector = core.getState('collector') || process.env.BPW_COLLECTOR || 'shell';
+    const daemonitorState = core.getState('daemonitor_state_dir') || process.env.BPW_DAEMONITOR_STATE_DIR;
+    const collectorArtifacts: string[] = [];
     
     try {
         
         // Check debug mode from environment variable
         
-        // Kill the monitor process if it's still running
-        try {
+        // Daemonitor must drain its outbox before run completion triggers BigQuery export.
+        if (collector === 'daemonitor') {
+            if (!daemonitorState) {
+                core.warning('Daemonitor collector did not finish starting; skipping post-step shutdown.');
+                return;
+            }
+            const stopped = await stopDaemonitor(daemonitorState);
+            process.env.LOG_FILE = stopped.config.logFile;
+            process.env.RUN_ID = stopped.config.runId;
+            collectorUploadsComplete = stopped.complete && !stopped.error;
+            if (!collectorUploadsComplete) {
+                core.warning(`Daemonitor run will remain unfinished: ${stopped.error || 'pending uploads'}`);
+            }
+            if (debugMode || !collectorUploadsComplete) {
+                const outputDir = path.dirname(stopped.config.logFile);
+                for (const file of daemonitorArtifacts(stopped.config)) {
+                    if (!fs.existsSync(file)) continue;
+                    const artifactRunId = stopped.config.runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
+                    const destination = path.join(outputDir, `daemonitor-${artifactRunId}-${path.basename(file)}`);
+                    fs.copyFileSync(file, destination);
+                    collectorArtifacts.push(destination);
+                }
+            }
+        } else try {
             const pid = fs.readFileSync('monitor.pid', 'utf8').trim();
             process.kill(parseInt(pid));
             if (debugMode) {
@@ -286,7 +318,7 @@ async function run() {
         }
         
         // Only mark as finished for remote monitoring runs
-        if (runId && process.env.ENABLE_BACKEND === 'true') {
+        if (runId && process.env.ENABLE_BACKEND === 'true' && collectorUploadsComplete) {
             console.log(`🏁 Marking run ${runId} as finished...`);
             try {
                 await markProcessAsFinished(runId);
@@ -294,6 +326,8 @@ async function run() {
                 console.error(`❌ Failed to mark run ${runId} as finished:`, error);
                 // Don't throw - we want cleanup to continue even if marking fails
             }
+        } else if (runId && !collectorUploadsComplete) {
+            core.warning(`Run ${runId} has incomplete collector delivery; inspect the Daemonitor outbox artifact`);
         } else if (runId) {
             console.log(`ℹ️  Remote monitoring disabled; skipping finish for run ${runId}`);
         } else {
@@ -510,8 +544,10 @@ async function run() {
         const workspaceOutputDir = process.env.GITHUB_WORKSPACE;
         if (workspaceOutputDir && path.resolve(outputDir) !== path.resolve(workspaceOutputDir)) {
             [
+                ...collectorArtifacts,
                 logFile,
-                logFile.replace(/\.log$/, '.process_info'),
+                resolveProcessInfoPath(logFile),
+                logFile + '.measurements.jsonl',
                 path.join(outputDir, memorySvgFile),
                 path.join(outputDir, gcSvgFile),
                 path.join(outputDir, jitSvgFile),
@@ -542,9 +578,12 @@ async function run() {
                 const runAttempt = process.env.GITHUB_RUN_ATTEMPT || '1';
                 
                 // Use job name in artifact name (run attempt avoids duplicates on re-runs)
-                const artifactName = `build_process_watcher-${jobName}-${runAttempt}`;
+                const artifactSuffix = (process.env.BPW_ARTIFACT_SUFFIX || '').replace(/[^a-zA-Z0-9_.-]/g, '');
+                const artifactName = `build_process_watcher-${jobName}-${runAttempt}${artifactSuffix}`;
                 
                 const artifactCandidates = [
+                    logFile + '.measurements.jsonl',
+                    ...collectorArtifacts,
                     logFile,
                     path.join(outputDir, memorySvgFile),
                     path.join(outputDir, gcSvgFile),
@@ -672,7 +711,7 @@ ${Array.from(processes.entries()).map(([key, data]) => {
                 }
 
                 fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, newSummary);
-            } else if (fs.existsSync(logFile)) {
+            } else if (fs.existsSync(logFile) && processes.size > 0) {
                 // Local monitoring mode - show analysis
                 const maxRss = Math.max(...Array.from(processes.values()).flatMap(p => p.rss));
                 const processCount = processes.size;
@@ -726,6 +765,19 @@ ${Array.from(processes.entries()).map(([key, data]) => {
 
 ${artifactStatus}`;
 
+                fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, newSummary);
+            } else if (fs.existsSync(logFile)) {
+                const summarySubtitle = process.env.GITHUB_JOB || runId || '';
+                const artifactStatus = uploadedArtifact
+                    ? artifactSummary(uploadedArtifact.name, uploadedArtifact.files)
+                    : '> ⚠️ Result artifacts were not archived by Build Process Watcher.';
+                const newSummary = `${summary}
+
+## Build Process Watcher${summarySubtitle ? ` (${summarySubtitle})` : ''}
+
+No monitored JVM processes were recorded during this run.
+
+${artifactStatus}`;
                 fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, newSummary);
             }
         }

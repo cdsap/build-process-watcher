@@ -1,0 +1,218 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { MetricMeasurements } from './log_samples';
+
+export const DAEMONITOR_HEADER = 'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB | GC_Time_S | JIT_Compiled | JIT_Failed | JIT_Invalid | JIT_Time_S | Classes_Loaded | Classes_Unloaded | Class_Time_S';
+
+export const NATIVE_PROCESS_NAMES: Record<string, string> = {
+    GRADLE_DAEMON: 'GradleDaemon',
+    KOTLIN_DAEMON: 'KotlinCompileDaemon',
+    GRADLE_WORKER: 'GradleWorkerMain',
+    TEST_WORKER: 'GradleWorkerMain',
+    UNKNOWN_GRADLE_WORKER: 'GradleWorkerMain',
+};
+
+export const isNonNegativeNumber = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+const isMetricTimestamp = (value: unknown): value is number =>
+    isNonNegativeNumber(value) && Number.isSafeInteger(value) && value > 0;
+
+export function resolveCollector(
+    value: string,
+    binDir: string,
+    platform: NodeJS.Platform = process.platform,
+    arch: string = process.arch
+): { kind: 'shell' } | { kind: 'daemonitor'; binDir?: string } {
+    if (!value) {
+        const nativeSupported =
+            (platform === 'linux' && arch === 'x64') ||
+            (platform === 'darwin' && ['arm64', 'x64'].includes(arch));
+        value = nativeSupported ? 'daemonitor' : 'shell';
+    }
+    if (value === 'shell') return { kind: 'shell' };
+    if (value !== 'daemonitor') throw new Error('collector must be shell or daemonitor');
+    if (platform !== 'linux' && platform !== 'darwin') {
+        throw new Error('The Daemonitor BPW collector currently supports Linux and macOS');
+    }
+    if (!binDir) return { kind: 'daemonitor' };
+    const absolute = path.resolve(binDir);
+    for (const file of ['daemonitor-cli', 'daemonitor-cored']) {
+        fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
+    }
+    return { kind: 'daemonitor', binDir: absolute };
+}
+
+export interface NativeProcess {
+    jvm_sampled_at_ms?: { jit?: number; classes?: number } | null;
+    pid: number;
+    start_time_ms: number;
+    sampled_at_ms: number;
+    type: string;
+    resident_bytes?: number | null;
+    rss_memory_mb?: number | null;
+    heap_available?: boolean;
+    heap_used_mb?: number | null;
+    heap_committed_mb?: number | null;
+    young_gc_time_seconds?: number | null;
+    full_gc_time_seconds?: number | null;
+    total_gc_time_seconds?: number | null;
+    jit?: {
+        compiled_count?: number | null;
+        failed_count?: number | null;
+        invalid_count?: number | null;
+        compilation_time_seconds?: number | null;
+    } | null;
+    classes?: {
+        loaded?: number | null;
+        unloaded_total?: number | null;
+        time_seconds?: number | null;
+    } | null;
+}
+
+export interface NativeSnapshot {
+    processes: NativeProcess[] | null;
+    [key: string]: unknown;
+}
+
+export function encodeSnapshot(
+    snapshot: NativeSnapshot,
+    startedAtMs: number,
+    seen: Map<number, { start: number; at: number }>
+) {
+    const lines: string[] = [];
+    const measurements: MetricMeasurements[] = [];
+    let incomplete = 0;
+    if (snapshot.processes === null) return { lines, incomplete, measurements };
+    if (!Array.isArray(snapshot.processes)) throw new Error('Invalid Daemonitor snapshot');
+
+    for (const p of snapshot.processes) {
+        const name = NATIVE_PROCESS_NAMES[p.type];
+        if (!name) continue;
+        if (![p.pid, p.start_time_ms, p.sampled_at_ms].every(v => Number.isSafeInteger(v) && v > 0)) {
+            throw new Error('Invalid Daemonitor process identity');
+        }
+        if (p.sampled_at_ms < startedAtMs) continue;
+
+        const previous = seen.get(p.pid);
+        if (previous && previous.start !== p.start_time_ms) {
+            console.warn(
+                `Daemonitor skipped reused PID ${p.pid} (start_time_ms changed from ${previous.start} to ${p.start_time_ms})`
+            );
+            incomplete++;
+            continue;
+        }
+        if (previous && p.sampled_at_ms <= previous.at) continue;
+        seen.set(p.pid, { start: p.start_time_ms, at: p.sampled_at_ms });
+
+        const rss = isNonNegativeNumber(p.resident_bytes) ? p.resident_bytes / 1048576 : p.rss_memory_mb;
+        // The current backend requires numeric heap. Keep pending/unavailable rows in raw capture only.
+        if (!p.heap_available || ![p.heap_used_mb, p.heap_committed_mb, rss].every(isNonNegativeNumber)) {
+            incomplete++;
+            continue;
+        }
+
+        const seconds = Math.floor((p.sampled_at_ms - startedAtMs) / 1000);
+        const elapsed = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+            .map(v => String(v).padStart(2, '0'))
+            .join(':');
+        const mem = (v: unknown) => (isNonNegativeNumber(v) ? `${v.toFixed(1)}MB` : 'N/A');
+        const opt = (v: unknown) => (isNonNegativeNumber(v) ? String(v) : 'N/A');
+        const gcSeconds =
+            isNonNegativeNumber(p.young_gc_time_seconds) && isNonNegativeNumber(p.full_gc_time_seconds)
+                ? p.young_gc_time_seconds + p.full_gc_time_seconds
+                : isNonNegativeNumber(p.total_gc_time_seconds)
+                  ? p.total_gc_time_seconds
+                  : null;
+        const gc = gcSeconds !== null ? `${gcSeconds.toFixed(3)}s` : 'N/A';
+
+        lines.push(
+            [
+                elapsed,
+                p.pid,
+                name,
+                mem(p.heap_used_mb),
+                mem(p.heap_committed_mb),
+                mem(rss),
+                gc,
+                opt(p.jit?.compiled_count),
+                opt(p.jit?.failed_count),
+                opt(p.jit?.invalid_count),
+                opt(p.jit?.compilation_time_seconds),
+                opt(p.classes?.loaded),
+                opt(p.classes?.unloaded_total),
+                opt(p.classes?.time_seconds),
+            ].join(' | ')
+        );
+
+        const times = p.jvm_sampled_at_ms;
+        measurements.push({
+            process_start_time_ms: p.start_time_ms,
+            ...(isMetricTimestamp(times?.jit) ? { jit_sampled_at_ms: times.jit } : {}),
+            ...(isMetricTimestamp(times?.classes) ? { classes_sampled_at_ms: times.classes } : {}),
+        });
+    }
+    return { lines, incomplete, measurements };
+}
+
+export interface MetricRequest {
+    run_id: string;
+    data: string;
+    metric_measurements?: MetricMeasurements;
+    freshness?: { sample_id: string; sequence: number; collected_at_unix_ms: number };
+}
+
+export function metricRequests(
+    runId: string,
+    lines: string[],
+    freshness?: { startedAtMs: number; collectedAtMs: number; sequence: number },
+    measurements?: MetricMeasurements[]
+): MetricRequest[] {
+    if (!lines.length) return [];
+    if (measurements && measurements.length !== lines.length) {
+        throw new Error('Metric measurement count must match sample count');
+    }
+    if (!freshness && !measurements) return [{ run_id: runId, data: lines.join('\n') }];
+    // The backend accepts freshness and measurement metadata for one sample per request.
+    return lines.map((data, index) => {
+        const sequence = (freshness?.sequence ?? 0) + index + 1;
+        return {
+            run_id: runId,
+            data,
+            ...(measurements ? { metric_measurements: measurements[index] } : {}),
+            ...(freshness
+                ? {
+                      freshness: {
+                          sample_id: `${freshness.startedAtMs}-${sequence}`,
+                          sequence,
+                          collected_at_unix_ms: freshness.collectedAtMs,
+                      },
+                  }
+                : {}),
+        };
+    });
+}
+
+export interface FlagMetadata {
+    availability: string;
+    flags: Record<string, { type: string; value: string }>;
+    [key: string]: unknown;
+}
+
+export function vmFlags(metadata: FlagMetadata): string[] {
+    if (metadata.availability !== 'available') return [];
+    return Object.entries(metadata.flags).flatMap(([name, flag]) => {
+        if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return [];
+        if (flag.type === 'bool' && ['true', 'false'].includes(flag.value)) {
+            return [`-XX:${flag.value === 'true' ? '+' : '-'}${name}`];
+        }
+        if (
+            flag.type !== 'bool' &&
+            flag.type !== 'ccstr' &&
+            /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(flag.value)
+        ) {
+            return [`-XX:${name}=${flag.value}`];
+        }
+        return [];
+    });
+}
