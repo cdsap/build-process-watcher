@@ -74,15 +74,13 @@ jobs:
           fi
           echo "Summary has content as expected for local mode."
 
-      - name: Verify debug logs exist (local mode)
+      - name: Verify Daemonitor collector state (local mode)
         run: |
-          ls -la backend_debug*.log
-          ls -la script_debug*.log
-          test -s backend_debug*.log
-          test -s script_debug*.log
-          for pattern in "REMOTE_MONITORING"; do
-            grep -q "$pattern" script_debug*.log || { echo "Missing: $pattern"; exit 1; }
-          done
+          test "$BPW_COLLECTOR" = "daemonitor"
+          test "$ENABLE_BACKEND" = "false"
+          test -n "$BPW_DAEMONITOR_STATE_DIR"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/monitor.log"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/ready.json"
 
   local-mode-no-debug:
     runs-on: ubuntu-latest
@@ -297,15 +295,13 @@ jobs:
           fi
           echo "Summary has content as expected for local mode composite."
 
-      - name: Verify debug logs exist (local mode composite)
+      - name: Verify Daemonitor collector state (local mode composite)
         run: |
-          ls -la backend_debug*.log
-          ls -la script_debug*.log
-          test -s backend_debug*.log
-          test -s script_debug*.log
-          for pattern in "REMOTE_MONITORING"; do
-            grep -q "$pattern" script_debug*.log || { echo "Missing: $pattern"; exit 1; }
-          done
+          test "$BPW_COLLECTOR" = "daemonitor"
+          test "$ENABLE_BACKEND" = "false"
+          test -n "$BPW_DAEMONITOR_STATE_DIR"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/monitor.log"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/ready.json"
 
   remote-mode:
     runs-on: ubuntu-latest
@@ -361,12 +357,65 @@ jobs:
           CLEANUP_FROM_TRAP: 'true'
         run: node dist/cleanup.js
 
-      - name: Verify remote-mode debug logs
+      - name: Verify remote-mode Daemonitor collector state
         run: |
-          ls -la backend_debug*.log
-          ls -la script_debug*.log
-          test -s backend_debug*.log
-          test -s script_debug*.log
-          for pattern in "REMOTE_MONITORING: true"; do
-            grep -q "$pattern" script_debug*.log || { echo "Missing: $pattern"; exit 1; }
-          done
+          test "$BPW_COLLECTOR" = "daemonitor"
+          test "$ENABLE_BACKEND" = "true"
+          test -n "$BPW_DAEMONITOR_STATE_DIR"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/monitor.log"
+          test -s "$BPW_DAEMONITOR_STATE_DIR/ready.json"
+
+  daemonitor-default:
+    name: Daemonitor default and automatic installation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test -- --runInBand
+      - name: Verify automatic installation and Action main/post delivery
+        run: node scripts/verify-collector-comparison.mjs
+
+  local-mode-daemonitor:
+    name: Local Mode (default Daemonitor collector)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Start Build Process Watcher (default collector)
+        id: bpw
+        uses: ./
+        with:
+          remote_monitoring: 'false'
+          interval: '1'
+      - name: Verify default collector selected Daemonitor
+        run: |
+          test "${{ steps.bpw.outputs.collector }}" = "daemonitor"
+      - name: Run sample GradleDaemon JVM workload
+        run: |
+          cat <<'EOF' > /tmp/GradleDaemon.java
+          public class GradleDaemon {
+            public static void main(String[] args) throws Exception {
+              byte[][] buf = new byte[16][];
+              for (int i = 0; i < 40; i++) {
+                buf[i % 16] = new byte[1024 * 1024];
+                Thread.sleep(500);
+              }
+            }
+          }
+          EOF
+          javac /tmp/GradleDaemon.java
+          java -Xms64m -Xmx160m -cp /tmp GradleDaemon
+

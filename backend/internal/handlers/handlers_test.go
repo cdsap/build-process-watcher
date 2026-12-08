@@ -97,6 +97,31 @@ func TestIngestHandler_RequestWithProcessInfo(t *testing.T) {
 	}
 }
 
+func TestIngestProcessInfoStoreFailureReturns500(t *testing.T) {
+	store := newFakeStorage()
+	store.StoreProcessInfoErr = errors.New("process info write failed")
+	h := newTestHandlers(store, nil)
+	token, _, err := testAuthn.GenerateToken("run-process-info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"run_id":"run-process-info","process_info":{"pid":"42","name":"GradleDaemon","vm_flags":["-XX:+UseG1GC"]}}`
+	req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.Ingest(rr, req)
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d body=%s; want 500", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), `"status":"success"`) || strings.Contains(rr.Body.String(), `"process_info":"stored"`) {
+		t.Fatalf("success body written on store failure: %s", rr.Body.String())
+	}
+	if len(store.StoredProcessInfo) != 0 {
+		t.Fatalf("stored process info = %d, want 0", len(store.StoredProcessInfo))
+	}
+}
+
 func TestIngestDoesNotLogAuthorizationHeader(t *testing.T) {
 	var buf bytes.Buffer
 	prev := log.Writer()
@@ -886,6 +911,62 @@ func TestTokenRenewalAndFinishPreserveClassLoadingTarget(t *testing.T) {
 			}
 			if !store.ExportToBigQuery[runID] {
 				t.Fatal("renewal disabled existing export opt-in")
+			}
+		})
+	}
+}
+
+func TestIngestPreservesMetricMeasurements(t *testing.T) {
+	store := newFakeStorage()
+	h := newTestHandlers(store, nil)
+	const runID = "run-metric-times"
+	token, _, err := testAuthn.GenerateToken(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"run_id":"run-metric-times","data":"00:00:01 | 42 | GradleDaemon | 100MB | 200MB | 300MB","metric_measurements":{"process_start_time_ms":1000,"jit_sampled_at_ms":2000,"classes_sampled_at_ms":2100}}`
+	req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	h.Ingest(response, req)
+	if response.Code != http.StatusOK || len(store.StoredSamples) != 1 {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	encoded, err := json.Marshal(store.StoredSamples[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sample map[string]interface{}
+	if err := json.Unmarshal(encoded, &sample); err != nil {
+		t.Fatal(err)
+	}
+	times, ok := sample["MetricMeasurements"].(map[string]interface{})
+	if !ok || times["jit_sampled_at_ms"] != float64(2000) || times["classes_sampled_at_ms"] != float64(2100) {
+		t.Fatalf("lost measurement times: %s", encoded)
+	}
+}
+
+func TestIngestRejectsInvalidMetricMeasurements(t *testing.T) {
+	for _, tc := range []struct{ name, measurements, data string }{
+		{"negative", `{"jit_sampled_at_ms":-1}`, "00:00:01 | 42 | P | 1MB | 2MB | 3MB"},
+		{"unsafe_integer", `{"jit_sampled_at_ms":9007199254740992}`, "00:00:01 | 42 | P | 1MB | 2MB | 3MB"},
+		{"before_start", `{"process_start_time_ms":2000,"jit_sampled_at_ms":1000}`, "00:00:01 | 42 | P | 1MB | 2MB | 3MB"},
+		{"batch", `{}`, "00:00:01 | 42 | P | 1MB | 2MB | 3MB\n00:00:02 | 42 | P | 2MB | 3MB | 4MB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeStorage()
+			h := newTestHandlers(store, nil)
+			token, _, err := testAuthn.GenerateToken("times-invalid")
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, _ := json.Marshal(map[string]interface{}{"run_id": "times-invalid", "data": tc.data, "metric_measurements": json.RawMessage(tc.measurements)})
+			req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(string(encoded)))
+			req.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			h.Ingest(response, req)
+			if response.Code != http.StatusBadRequest || len(store.StoredSamples) != 0 {
+				t.Fatalf("status=%d stored=%d body=%s", response.Code, len(store.StoredSamples), response.Body.String())
 			}
 		})
 	}

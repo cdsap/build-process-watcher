@@ -1,5 +1,6 @@
+import { resolveCollector, startDaemonitor } from './lib/daemonitor';
+import { installDaemonitor } from './lib/daemonitor_install';
 import * as core from '@actions/core';
-import * as exec from '@actions/exec';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -11,16 +12,10 @@ import {
 import {
   resolveMonitoringFeatureFlags,
 } from './monitoring_features';
-import {
-  shouldMakeScriptExecutable,
-} from './monitor_spawn';
-import {
-  createMonitoringProcessLaunchPlan,
-  startMonitoringProcess,
-} from './monitoring_process';
 
 async function run() {
   try {
+    const collector = resolveCollector(core.getInput('collector'), core.getInput('daemonitor_bin_dir'));
     const requestedBackendUrl = process.env.BACKEND_URL || '';
     const requestedFrontendUrl = process.env.FRONTEND_URL || '';
     const remoteMonitoringRequested = core.getInput('remote_monitoring') === 'true';
@@ -151,97 +146,22 @@ async function run() {
     core.setOutput('prediction_throttle_s', String(predictionThrottleS));
     core.setOutput('freshness_diagnostics', freshnessDiagnostics.toString());
 
-    // Always show the dashboard URL when remote monitoring is enabled (regardless of debug mode)
-    if (enableBackend && frontendUrl) {
-      core.info(`🌐 Dashboard URL: ${frontendUrl}`);
-    }
+    core.setOutput('collector', collector.kind);
 
-    // Start monitoring
-    const monitoringScript = 'monitor_with_backend.sh';
-
-    if (debugMode) {
-      core.info(`📜 Using monitoring script: ${monitoringScript}`);
-    }
-    
-    if (enableBackend && backendUrl) {
-      if (debugMode) {
-        core.info(`🔥 BACKEND INTEGRATION ACTIVE - Data will be sent to: ${backendUrl}`);
-        core.info(`📊 Run data will be stored in Firestore with ID: ${runId}`);
-      }
-    } else {
-    if (debugMode) {
-      core.info(`📝 LOCAL LOGGING MODE - Data will be saved to: ${logFilePath}`);
-      }
-    }
-
-    const actionDir = __dirname;
-    const launchPlan = createMonitoringProcessLaunchPlan({
-      actionDir,
-      interval,
-      backendUrl,
-      runId,
-      logFilePath,
-      defaultLogFile,
-      debugMode,
-      exportToBigquery,
-      predictionMode,
-      predictionTarget,
-      predictionThrottleS,
-      freshnessDiagnostics,
-      enableBackend,
-    });
-    const scriptPath = launchPlan.scriptPath;
-    
-    // Check if script exists
-    if (!fs.existsSync(scriptPath)) {
-      core.setFailed(`❌ Monitor script not found: ${scriptPath}`);
-      return;
-    }
-    
-    // Make the script executable on POSIX; Windows launches via bash instead
-    if (shouldMakeScriptExecutable()) {
-      try {
-        await exec.exec('chmod', ['+x', scriptPath]);
-        if (debugMode) {
-          core.info(`✅ Made script executable: ${scriptPath}`);
-        }
-      } catch (error) {
-        core.warning(`⚠️  Could not make script executable: ${error}`);
-      }
-    }
-
-    if (debugMode) {
-      core.info(`▶️  Executing: ${launchPlan.command} ${launchPlan.args.join(' ')}`);
-    }
-    
-    if (enableBackend && backendUrl) {
-      if (debugMode) {
-        core.info(`🔄 Starting backend monitoring process...`);
-      }
-    } else {
-      if (debugMode) {
-        core.info(`🔄 Starting local monitoring process...`);
-      }
-    }
-
-    startMonitoringProcess(launchPlan, debugMode);
-
-    if (enableBackend && backendUrl) {
-      if (debugMode) {
-        core.info('✅ Backend monitoring started in background');
-        core.info(`📈 Check your dashboard for run ID: ${runId}`);
-        core.info(`🔄 Monitoring will continue until the job completes`);
-        core.info(`🔄 Note: If remote monitoring connection fails, monitoring will fall back to local mode`);
-      } else {
-        core.info(`🔄 Note: If remote monitoring connection fails, monitoring will fall back to local mode`);
-      }
-    } else {
-      if (debugMode) {
-        core.info('✅ Local monitoring started in background');
-        core.info(`📁 Check log file: ${logFilePath}`);
-        core.info(`🔄 Monitoring will continue until the job completes`);
-      }
-    }
+    const sourceCommit = core.getInput('daemonitor_source_commit') || undefined;
+    if (sourceCommit && !collector.binDir) throw new Error('daemonitor_source_commit requires daemonitor_bin_dir from a source build');
+    const binDir = collector.binDir || await installDaemonitor();
+    const stateDir = await startDaemonitor({
+      binDir, logFile: logFilePath, runId, interval: Number(interval),
+      backendUrl: useBackend ? backendUrl : '', exportToBigquery, predictionMode, predictionTarget, predictionThrottleS, freshnessDiagnostics,
+      sourceCommit,
+    }, path.join(__dirname, 'daemonitor.js'));
+    core.saveState('collector', collector.kind);
+    core.exportVariable('BPW_COLLECTOR', collector.kind);
+    core.saveState('daemonitor_state_dir', stateDir);
+    core.exportVariable('BPW_DAEMONITOR_STATE_DIR', stateDir);
+    core.info(`Daemonitor collection started for ${runId}`);
+    if (enableBackend && frontendUrl) core.info(`Dashboard: ${frontendUrl}`);
 
   } catch (error) {
     if (error instanceof Error) {

@@ -18,6 +18,7 @@ type FakeStorage struct {
 	PredictionModes       map[string]string
 	PredictionThrottles   map[string]int
 	GetRunErr             error
+	StoreProcessInfoErr   error
 	StoredSamples         []models.Sample
 	StoredProcessInfo     []models.ProcessInfo
 	AppendedForecasts     []models.ProcessForecast
@@ -87,6 +88,9 @@ func (f *FakeStorage) AppendSamples(_ context.Context, runID string, build stora
 }
 
 func (f *FakeStorage) StoreProcessInfo(_ context.Context, runID string, processInfo models.ProcessInfo) error {
+	if f.StoreProcessInfoErr != nil {
+		return f.StoreProcessInfoErr
+	}
 	f.StoredProcessInfo = append(f.StoredProcessInfo, processInfo)
 	processes := f.Processes[runID]
 	if processes == nil {

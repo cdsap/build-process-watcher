@@ -60,11 +60,14 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 | Input | Description | Default |
 | --- | --- | --- |
+| `collector` | Must be `daemonitor` or empty. Other runners fail. | Daemonitor 1.4.1 on Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64 |
+| `daemonitor_bin_dir` | Optional directory containing both native Daemonitor executables; otherwise downloaded automatically with SHA-256 verification | — |
+| `daemonitor_source_commit` | Verify a full source commit and binary hashes using `build-info.json` | — |
 | `remote_monitoring` | Enable live cloud dashboard (24-hour retention). Set `BACKEND_URL` / `FRONTEND_URL` env vars for custom hosts. | `false` |
 | `run_id` | Custom run identifier. | Auto-generated |
 | `log_file` | Local log filename. | `build_process_watcher.log` |
 | `interval` | Polling interval in seconds. | `5` |
-| `debug` | Enable debug logging and include `backend_debug*.log` / `script_debug*.log` in artifacts. | `false` |
+| `debug` | Enable debug logging. | `false` |
 | `disable_summary_output` | Suppress GitHub Actions job summary when Remote Mode is enabled. | `false` |
 | `export_to_bigquery` | Optional finished-run export to BigQuery (requires Remote Mode and `BIGQUERY_EXPORT_DATASET` on backend). | `false` |
 | `prediction_mode` | `disabled`, `forecast`, `predict`, `bqml-boosted`, or `tabpfn`. Active modes enable Remote Mode (not BigQuery export). | `disabled` |
@@ -93,7 +96,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 | **Local Mode** | `build_process_watcher.json` (Replay/Compare), `build_process_watcher.csv`, `build_process_watcher.log`, `memory_usage.svg`, `gc_time.svg`, `jit_compilation.svg`, `class_loading.svg`, and GitHub Actions job summary. |
 | **Remote Mode** | Live dashboard URL (24-hour retention), real-time memory/GC/JIT/class telemetry, plus job summary (unless `disable_summary_output: 'true'`). |
 
-Missing or unsupported `jstat` counters are recorded as `null` without affecting memory or GC collection. Benchmark local `jstat` overhead with `scripts/benchmark-jstat-metrics.sh <pid>`.
+Daemonitor omits unavailable JVM probes from legacy reports. Diagnosis uses the Daemonitor monitor log in the collector state directory.
 
 ## Local CI Testing & Architecture
 
@@ -104,6 +107,12 @@ act -W .github/workflows/test-action-local.yml -j local-mode
 - **Frontend:** Firebase Hosting (`frontend/public/`, static HTML/CSS/JS + Plotly)
 - **Backend:** Google Cloud Run (Go API, built with Bazel)
 - **Storage:** Firestore (24-hour TTL) + optional BigQuery finished-run export
+
+## Collector (Daemonitor)
+
+The Action collects with **Daemonitor 1.4.1** and downloads the verified release archive (`daemonitor-cli` and `daemonitor-cored`) from GitHub Releases into the runner tool cache. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64. Any other runner fails the Action. Pass `daemonitor_bin_dir` only to use a preinstalled pair of those binaries.
+
+BPW retains authentication, local reports, backend uploads, and run completion: see [collector setup and compatibility](docs/testing/collector-comparison.md).
 
 ## License
 
