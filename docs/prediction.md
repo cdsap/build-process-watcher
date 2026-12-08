@@ -2,7 +2,7 @@
 
 Prediction is disabled by default and remains an advisory signal for triage, not a guaranteed OOM, timeout, or build-failure outcome. Do not use it as a production decision or reliability guarantee.
 
-Use the root action at the [verified development ref in the README](../README.md#timeline-prediction-experimental). These inputs are unreleased; the published `v0.7.0` does not support them. See [release and migration notes](../RELEASE_NOTES.md#unreleased).
+Use the root action at `cdsap/build-process-watcher@v0.8.0`. Published `v0.7.0` does not accept these inputs. See the [v0.8.0 notes](../RELEASE_NOTES.md#v0.8.0).
 
 ## Mode choice
 
@@ -28,7 +28,7 @@ Collection `interval` controls sample polling. Forecast horizons (+10/+30/+60 se
 
 The default `prediction_target: memory` can add optional `process_forecasts` for eligible Gradle/Kotlin daemon heap-used and RSS samples, in MB. It does not predict every monitored process or GC/JIT/class-loading metrics. The dashboard overlays actual memory samples with dashed forecast traces. Issuance time identifies when a prediction was made; target times stay fixed when replay advances.
 
-The unreleased opt-in combination `prediction_mode: tabpfn` and
+The opt-in combination `prediction_mode: tabpfn` and
 `prediction_target: class_loading` instead requests additional classes over +60
 seconds for `GradleDaemon` and `KotlinCompileDaemon`. It uses a separate count-based
 contract and panel in the dashboard and uploaded Replay. Other modes retain the

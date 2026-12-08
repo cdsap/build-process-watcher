@@ -11,18 +11,18 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 ## Quick Start
 
-> **Unreleased development ref:** Snippets below pin [`88f0d0b85857dd71009cf827564fb33d75769214`](https://github.com/cdsap/build-process-watcher/commit/88f0d0b85857dd71009cf827564fb33d75769214) for the upcoming **v0.8.0 (unreleased)** inputs (`prediction_mode`, `prediction_target`, `prediction_throttle_s`). Published `v0.7.0` does not support these inputs; see [release validation](RELEASE_NOTES.md#release-validation). Root action only (`/start` and `/composite` accept only `interval`).
+> Snippets use `cdsap/build-process-watcher@v0.8.0`. Published `v0.7.0` does not accept `prediction_mode`, `prediction_target`, or `prediction_throttle_s`. See the [v0.8.0 notes](RELEASE_NOTES.md#v0.8.0). Root action only (`/start` and `/composite` accept only `interval`).
 
 ### Local Mode (Artifacts Only)
 
 ```yaml
-- uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+- uses: cdsap/build-process-watcher@v0.8.0
 ```
 
 ### Remote Mode (Live 24h Dashboard)
 
 ```yaml
-- uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+- uses: cdsap/build-process-watcher@v0.8.0
   with:
     remote_monitoring: 'true'
 ```
@@ -30,7 +30,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 ### Optional BigQuery Export
 
 ```yaml
-- uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+- uses: cdsap/build-process-watcher@v0.8.0
   with:
     remote_monitoring: 'true'
     export_to_bigquery: 'true'
@@ -39,7 +39,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 ### Timeline Prediction (Experimental)
 
 ```yaml
-- uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+- uses: cdsap/build-process-watcher@v0.8.0
   with:
     prediction_mode: 'predict'
     prediction_throttle_s: '20'
