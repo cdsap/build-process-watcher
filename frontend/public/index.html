@@ -580,7 +580,7 @@
                 <h1>Build Process Watcher</h1>
                 <p class="home-hero-lead">GitHub Action and browser dashboard for monitoring <code>GradleDaemon</code>, <code>GradleWorkerMain</code>, and <code>KotlinCompileDaemon</code> heap, RSS, GC time, JIT compilation, class loading, and VM flags, without injecting a Java agent.</p>
                 <p class="home-hero-lead">Export artifacts locally (JSON, CSV, SVGs, job summary) or stream live runs with 24-hour retention.</p>
-                <p class="home-hero-meta">Snippets: development ref 88f0d0b (v0.8.0 unreleased)</p>
+                <p class="home-hero-meta">Snippets: v0.8.0</p>
                 <div class="hero-actions">
                     <a href="#" id="hero-demo-link" class="btn">Open Demo</a>
                     <a href="#" id="replay-link" class="btn secondary">Replay JSON</a>
@@ -671,7 +671,7 @@
 
         <section class="home-section" id="quick-start">
             <h2 class="section-heading">Quick start</h2>
-            <p class="section-copy">Unreleased development ref: snippets pin <a href="https://github.com/cdsap/build-process-watcher/commit/88f0d0b85857dd71009cf827564fb33d75769214"><code>88f0d0b</code></a> for planned v0.8.0 (unreleased) inputs. Published <code>v0.7.0</code> does not accept <code>prediction_mode</code> or <code>prediction_throttle_s</code> (<a href="https://github.com/cdsap/build-process-watcher/blob/main/RELEASE_NOTES.md#unreleased">release notes</a>).</p>
+            <p class="section-copy">Snippets use <code>v0.8.0</code>. Published <code>v0.7.0</code> does not accept <code>prediction_mode</code> or <code>prediction_throttle_s</code> (<a href="https://github.com/cdsap/build-process-watcher/blob/main/RELEASE_NOTES.md#v0.8.0">release notes</a>).</p>
 
             <div class="snippet-grid">
                 <article class="snippet-card">
@@ -681,7 +681,7 @@
                     </div>
                     <p>Logs, JSON, CSV, SVG charts, and job summary in workflow artifacts. Nothing leaves GitHub Actions.</p>
                     <pre tabindex="0" aria-label="Local Mode workflow snippet"><code>- name: Build Process Watcher
-  uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+  uses: cdsap/build-process-watcher@v0.8.0
 
 - name: Build project
   run: ./gradlew clean build</code></pre>
@@ -694,7 +694,7 @@
                     </div>
                     <p>Streams samples live, prints a run URL, and retains the hosted report for 24 hours.</p>
                     <pre tabindex="0" aria-label="Remote Mode workflow snippet"><code>- name: Build Process Watcher
-  uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+  uses: cdsap/build-process-watcher@v0.8.0
   with:
     remote_monitoring: 'true'
 
@@ -709,7 +709,7 @@
                     </div>
                     <p>Requires Remote Mode and a backend configured with <code>BIGQUERY_EXPORT_DATASET</code>.</p>
                     <pre tabindex="0" aria-label="BigQuery export workflow snippet"><code>- name: Build Process Watcher
-  uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+  uses: cdsap/build-process-watcher@v0.8.0
   with:
     remote_monitoring: 'true'
     export_to_bigquery: 'true'
@@ -725,7 +725,7 @@
                     </div>
                     <p>Opt-in forecasts. <a href="#prediction" style="color: var(--bpw-teal); text-decoration: none; font-weight: 600;">Choose a prediction mode</a> or add <code>prediction_target: 'class_loading'</code>.</p>
                     <pre tabindex="0" aria-label="Prediction workflow snippet"><code>- name: Build Process Watcher
-  uses: cdsap/build-process-watcher@88f0d0b85857dd71009cf827564fb33d75769214
+  uses: cdsap/build-process-watcher@v0.8.0
   with:
     prediction_mode: 'predict'
     prediction_throttle_s: '20'
