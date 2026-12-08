@@ -97,6 +97,31 @@ func TestIngestHandler_RequestWithProcessInfo(t *testing.T) {
 	}
 }
 
+func TestIngestProcessInfoStoreFailureReturns500(t *testing.T) {
+	store := newFakeStorage()
+	store.StoreProcessInfoErr = errors.New("process info write failed")
+	h := newTestHandlers(store, nil)
+	token, _, err := testAuthn.GenerateToken("run-process-info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"run_id":"run-process-info","process_info":{"pid":"42","name":"GradleDaemon","vm_flags":["-XX:+UseG1GC"]}}`
+	req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.Ingest(rr, req)
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d body=%s; want 500", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), `"status":"success"`) || strings.Contains(rr.Body.String(), `"process_info":"stored"`) {
+		t.Fatalf("success body written on store failure: %s", rr.Body.String())
+	}
+	if len(store.StoredProcessInfo) != 0 {
+		t.Fatalf("stored process info = %d, want 0", len(store.StoredProcessInfo))
+	}
+}
+
 func TestIngestDoesNotLogAuthorizationHeader(t *testing.T) {
 	var buf bytes.Buffer
 	prev := log.Writer()

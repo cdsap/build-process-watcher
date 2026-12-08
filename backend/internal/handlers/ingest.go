@@ -52,9 +52,10 @@ func (h *Handlers) Ingest(w http.ResponseWriter, r *http.Request) {
 	if req.ProcessInfo != nil {
 		if err := h.storage.StoreProcessInfo(r.Context(), req.RunID, *req.ProcessInfo); err != nil {
 			log.Printf("Failed to store process info: %v", err)
-		} else {
-			log.Printf("✅ Stored process info for PID: %s", req.ProcessInfo.PID)
+			http.Error(w, "Failed to store process info", http.StatusInternalServerError)
+			return
 		}
+		log.Printf("✅ Stored process info for PID: %s", req.ProcessInfo.PID)
 	}
 
 	if req.Data == "" {

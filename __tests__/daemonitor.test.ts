@@ -103,6 +103,18 @@ describe('Daemonitor delivery', () => {
 });
 
 describe('Daemonitor BPW mapping', () => {
+  it('encodes Gradle, test, and unknown workers as GradleWorkerMain with the daemon columns', () => {
+    const row = (pid: number) =>
+      `00:00:05 | ${pid} | GradleWorkerMain | 25.0MB | 80.0MB | 101.5MB | 0.375s | 20 | 0 | 1 | 0.015 | 200 | 20 | 0.03`;
+    const result = encodeSnapshot({
+      processes: [
+        sample({ pid: 42, type: 'GRADLE_WORKER' }),
+        sample({ pid: 43, type: 'TEST_WORKER' }),
+        sample({ pid: 44, type: 'UNKNOWN_GRADLE_WORKER' }),
+      ],
+    }, 1000, new Map());
+    expect(result.lines).toEqual([row(42), row(43), row(44)]);
+  });
   it('preserves the legacy units, own RSS, loaded counter, and young plus full GC', () => {
     const result = encodeSnapshot({ processes: [sample()] }, 1000, new Map());
     expect(result.lines).toEqual([

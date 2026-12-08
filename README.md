@@ -67,7 +67,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 | `run_id` | Custom run identifier. | Auto-generated |
 | `log_file` | Local log filename. | `build_process_watcher.log` |
 | `interval` | Polling interval in seconds. | `5` |
-| `debug` | Enable debug logging and include `backend_debug*.log` / `script_debug*.log` in artifacts. | `false` |
+| `debug` | Enable debug logging. | `false` |
 | `disable_summary_output` | Suppress GitHub Actions job summary when Remote Mode is enabled. | `false` |
 | `export_to_bigquery` | Optional finished-run export to BigQuery (requires Remote Mode and `BIGQUERY_EXPORT_DATASET` on backend). | `false` |
 | `prediction_mode` | `disabled`, `forecast`, `predict`, `bqml-boosted`, or `tabpfn`. Active modes enable Remote Mode (not BigQuery export). | `disabled` |
@@ -96,7 +96,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 | **Local Mode** | `build_process_watcher.json` (Replay/Compare), `build_process_watcher.csv`, `build_process_watcher.log`, `memory_usage.svg`, `gc_time.svg`, `jit_compilation.svg`, `class_loading.svg`, and GitHub Actions job summary. |
 | **Remote Mode** | Live dashboard URL (24-hour retention), real-time memory/GC/JIT/class telemetry, plus job summary (unless `disable_summary_output: 'true'`). |
 
-Missing or unsupported `jstat` counters are recorded as `null` without affecting memory or GC collection. Benchmark local `jstat` overhead with `scripts/benchmark-jstat-metrics.sh <pid>`.
+Daemonitor omits unavailable JVM probes from legacy reports. Diagnosis uses the Daemonitor monitor log in the collector state directory.
 
 ## Local CI Testing & Architecture
 

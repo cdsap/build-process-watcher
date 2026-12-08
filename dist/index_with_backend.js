@@ -26244,33 +26244,60 @@ exports.DAEMONITOR_RELEASES = {
     'linux-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-linux-x64.zip`,
         sha256: '3fa38b7abfd644ff212f08cdbd59f3e09eb882b49f2fbeff8637e45622f3a31b',
+        binaries: {
+            'daemonitor-cli': 'a8d35b8da38c60598367777f43d691e0efa39dda2a9509fa6a68fb695345bfd8',
+            'daemonitor-cored': 'b5b5b6f3a9954972507349d24407657b95991edb6bda90f725da272599a677b5',
+        },
     },
     'darwin-arm64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-macos-arm64.zip`,
         sha256: '0cac27a8ad517436a56bb1ef9a59ad19917dc6e7f48d45e42a5a14af2297c165',
+        binaries: {
+            'daemonitor-cli': '20ec74a676a3aa528245ecde698a794d523d74350552de60aec5781d4bbf69d4',
+            'daemonitor-cored': '407fbd3a1991323019b696a58314e3c997d772bbff0141c98c207ba9454eab9b',
+        },
     },
     'darwin-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-macos-x64.zip`,
         sha256: '0d124c64f901096bca95cae3e76eee2f903d89331c12b9b7f3e0d87bfb2b7094',
+        binaries: {
+            'daemonitor-cli': '953ddd867cdb72bffb31b30950a6e3a87a65277bebe109573ef12393af59e289',
+            'daemonitor-cored': 'b29372f47667661aa05a70475166565143f84727149b63038e3598881a58107b',
+        },
     },
     'linux-arm64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-linux-arm64.zip`,
         sha256: '8830ed902d8bdd766342ff7af8573d43eab1b3c31ef9fd4323417ff7d13be85e',
+        binaries: {
+            'daemonitor-cli': '911b6a895b10b6479bb74cb6f8968f7e8e59efece50d8083dce74cabdfe4a4dd',
+            'daemonitor-cored': 'c67f1f045d295d68f270a7af0ffee307693e37f9d9975a3aa185cd797f0d3295',
+        },
     },
     'win32-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${exports.DAEMONITOR_VERSION}/daemonitor-cli-${exports.DAEMONITOR_VERSION}-windows-x64.zip`,
         sha256: '904957ca77ba2e2ef87517e60fe160fddd762a7fd549228fc213428a72bf28dc',
+        binaries: {
+            'daemonitor-cli.exe': 'ff56620941e7a95af62079aeb245c6d796abf17b8d1af0408703b01281683fdc',
+            'daemonitor-cored.exe': '05b263710eb81dbe12a39a2cb97c19b4182c605e8270eebd01be06dca4f1594c',
+        },
     },
 };
 function isSupportedVersion(version) {
     const match = /^1\.(\d+)\.(\d+)$/.exec(version.trim());
     return Boolean(match && (Number(match[1]) > 3 || (Number(match[1]) === 3 && Number(match[2]) >= 3)));
 }
-async function verifyInstalledBinDir(binDir, platform) {
-    const [cliName] = (0, daemonitor_codec_1.daemonitorBinaryNames)(platform);
-    for (const name of (0, daemonitor_codec_1.daemonitorBinaryNames)(platform)) {
+function fileSha256(filePath) {
+    return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+async function verifyInstalledBinDir(binDir, platform, expected) {
+    const [cliName, ...rest] = (0, daemonitor_codec_1.daemonitorBinaryNames)(platform);
+    for (const name of [cliName, ...rest]) {
         const filePath = path.join(binDir, name);
         fs.accessSync(filePath, fs.constants.X_OK);
+        const digest = fileSha256(filePath);
+        if (digest !== expected[name]) {
+            throw new Error(`Daemonitor binary SHA-256 mismatch for ${name}: expected ${expected[name] || 'unset'}, got ${digest}`);
+        }
     }
     const output = await (0, exec_1.getExecOutput)(path.join(binDir, cliName), ['--version'], { silent: true });
     const version = output.stdout.trim();
@@ -26341,7 +26368,7 @@ async function installDaemonitor(options = {}) {
     const cachedBinDir = path.join(installRoot, 'bin');
     if (fs.existsSync(cachedBinDir)) {
         try {
-            const version = await verifyInstalledBinDir(cachedBinDir, platform);
+            const version = await verifyInstalledBinDir(cachedBinDir, platform, release.binaries);
             core.info(`Using cached Daemonitor CLI ${version} from ${cachedBinDir}`);
             return cachedBinDir;
         }
@@ -26374,7 +26401,7 @@ async function installDaemonitor(options = {}) {
             fs.copyFileSync(path.join(extractedBinDir, name), target);
             fs.chmodSync(target, 0o755);
         }
-        const version = await verifyInstalledBinDir(stagedBinDir, platform);
+        const version = await verifyInstalledBinDir(stagedBinDir, platform, release.binaries);
         fs.rmSync(installRoot, { recursive: true, force: true });
         try {
             fs.renameSync(normalizedRoot, installRoot);
@@ -26642,8 +26669,12 @@ const daemonitor_outbox_1 = __nccwpck_require__(831);
 const report_1 = __nccwpck_require__(7185);
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const MAX_FLAG_FETCH_ATTEMPTS = 5;
-function nativeRequest(socketPath, route) {
+function nativeRequest(socketPath, route, signal) {
     return new Promise((resolve, reject) => {
+        if (signal === null || signal === void 0 ? void 0 : signal.aborted) {
+            reject(new Error('Daemonitor request aborted'));
+            return;
+        }
         const request = http.get({ socketPath, path: route, timeout: 5000 }, response => {
             let body = '';
             response.on('data', data => {
@@ -26663,6 +26694,9 @@ function nativeRequest(socketPath, route) {
                 }
             });
         });
+        const onAbort = () => request.destroy(new Error('Daemonitor request aborted'));
+        signal === null || signal === void 0 ? void 0 : signal.addEventListener('abort', onAbort, { once: true });
+        request.on('close', () => signal === null || signal === void 0 ? void 0 : signal.removeEventListener('abort', onAbort));
         request.on('timeout', () => request.destroy(new Error('Daemonitor request timed out')));
         request.on('error', reject);
     });
@@ -26814,6 +26848,8 @@ async function runDaemonitor(config) {
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = (0, report_1.resolveProcessInfoPath)(config.logFile);
     let stopped = false;
+    const flagAbort = new AbortController();
+    const flagTasks = [];
     let failure;
     let coreProcess;
     let watcher;
@@ -26836,11 +26872,15 @@ async function runDaemonitor(config) {
             });
         }
     };
+    const stopFile = path.join(config.stateDir, 'stop');
+    const shutdownRequested = () => stopped || flagAbort.signal.aborted || fs.existsSync(stopFile);
     process.on('SIGTERM', () => {
         stopped = true;
+        flagAbort.abort();
     });
     process.on('SIGINT', () => {
         stopped = true;
+        flagAbort.abort();
     });
     fs.mkdirSync(path.dirname(config.logFile), { recursive: true });
     fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${daemonitor_codec_1.DAEMONITOR_HEADER}\n`);
@@ -26925,41 +26965,57 @@ async function runDaemonitor(config) {
                     sequence += requests.length;
                 }
                 for (const p of (_c = snapshot.processes) !== null && _c !== void 0 ? _c : []) {
+                    if (shutdownRequested())
+                        break;
+                    const known = seen.get(p.pid);
+                    if (known && known.start !== p.start_time_ms)
+                        continue;
                     const identity = `${p.pid}:${p.start_time_ms}`;
                     const state = (_d = flagState.get(identity)) !== null && _d !== void 0 ? _d : { nextAt: 0, attempts: 0 };
                     if (!p.heap_available || state.attempts >= MAX_FLAG_FETCH_ATTEMPTS || Date.now() < state.nextAt)
                         continue;
                     const nextAttempt = state.attempts + 1;
-                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: state.lastAvailability });
-                    try {
-                        const flags = await nativeRequest(socket, `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`);
-                        if (flags.availability !== state.lastAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
-                            fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                    const previousAvailability = state.lastAvailability;
+                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: previousAvailability });
+                    flagTasks.push((async () => {
+                        try {
+                            const flags = await nativeRequest(socket, `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`, flagAbort.signal);
+                            if (shutdownRequested())
+                                return;
+                            if (flags.availability !== previousAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
+                                fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                            }
+                            if (flags.availability !== 'available') {
+                                flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
+                                return;
+                            }
+                            flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
+                            const values = (0, daemonitor_codec_1.vmFlags)(flags);
+                            fs.appendFileSync(processInfoFile, `${p.pid}\t${daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
+                            spool({
+                                run_id: config.runId,
+                                data: '',
+                                process_info: { pid: String(p.pid), name: daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
+                            });
+                            pump();
                         }
-                        if (flags.availability !== 'available') {
-                            flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
-                            continue;
+                        catch (error) {
+                            if (flagAbort.signal.aborted)
+                                return;
+                            console.error(`VM flags unavailable: ${String(error)}`);
                         }
-                        flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
-                        const values = (0, daemonitor_codec_1.vmFlags)(flags);
-                        fs.appendFileSync(processInfoFile, `${p.pid}\t${daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
-                        spool({
-                            run_id: config.runId,
-                            data: '',
-                            process_info: { pid: String(p.pid), name: daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
-                        });
-                    }
-                    catch (error) {
-                        console.error(`VM flags unavailable: ${String(error)}`);
-                    }
+                    })());
                 }
                 pump();
             }
+            if (shutdownRequested())
+                flagAbort.abort();
+            await Promise.allSettled(flagTasks);
         })().catch(error => {
             failure = String(error);
             stopped = true;
         });
-        while (!stopped && !fs.existsSync(path.join(config.stateDir, 'stop'))) {
+        while (!shutdownRequested()) {
             if (watcher.exitCode !== null || coreProcess.exitCode !== null) {
                 failure = 'Daemonitor exited during collection';
                 break;
@@ -26967,6 +27023,8 @@ async function runDaemonitor(config) {
             pump();
             await pause(250);
         }
+        stopped = true;
+        flagAbort.abort();
         await terminate(watcher);
         await reader;
     }

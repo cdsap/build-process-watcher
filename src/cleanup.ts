@@ -258,23 +258,24 @@ async function run() {
         if (collector === 'daemonitor') {
             if (!daemonitorState) {
                 core.warning('Daemonitor collector did not finish starting; skipping post-step shutdown.');
-                return;
-            }
-            const stopped = await stopDaemonitor(daemonitorState);
-            process.env.LOG_FILE = stopped.config.logFile;
-            process.env.RUN_ID = stopped.config.runId;
-            collectorUploadsComplete = stopped.complete && !stopped.error;
-            if (!collectorUploadsComplete) {
-                core.warning(`Daemonitor run will remain unfinished: ${stopped.error || 'pending uploads'}`);
-            }
-            if (debugMode || !collectorUploadsComplete) {
-                const outputDir = path.dirname(stopped.config.logFile);
-                for (const file of daemonitorArtifacts(stopped.config)) {
-                    if (!fs.existsSync(file)) continue;
-                    const artifactRunId = stopped.config.runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
-                    const destination = path.join(outputDir, `daemonitor-${artifactRunId}-${path.basename(file)}`);
-                    fs.copyFileSync(file, destination);
-                    collectorArtifacts.push(destination);
+                collectorUploadsComplete = false;
+            } else {
+                const stopped = await stopDaemonitor(daemonitorState);
+                process.env.LOG_FILE = stopped.config.logFile;
+                process.env.RUN_ID = stopped.config.runId;
+                collectorUploadsComplete = stopped.complete && !stopped.error;
+                if (!collectorUploadsComplete) {
+                    core.warning(`Daemonitor run will remain unfinished: ${stopped.error || 'pending uploads'}`);
+                }
+                if (debugMode || !collectorUploadsComplete) {
+                    const outputDir = path.dirname(stopped.config.logFile);
+                    for (const file of daemonitorArtifacts(stopped.config)) {
+                        if (!fs.existsSync(file)) continue;
+                        const artifactRunId = stopped.config.runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
+                        const destination = path.join(outputDir, `daemonitor-${artifactRunId}-${path.basename(file)}`);
+                        fs.copyFileSync(file, destination);
+                        collectorArtifacts.push(destination);
+                    }
                 }
             }
         }

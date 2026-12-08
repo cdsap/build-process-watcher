@@ -29,8 +29,12 @@ import { resolveProcessInfoPath } from './report';
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const MAX_FLAG_FETCH_ATTEMPTS = 5;
 
-export function nativeRequest<T>(socketPath: string, route: string): Promise<T> {
+export function nativeRequest<T>(socketPath: string, route: string, signal?: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+            reject(new Error('Daemonitor request aborted'));
+            return;
+        }
         const request = http.get({ socketPath, path: route, timeout: 5000 }, response => {
             let body = '';
             response.on('data', data => {
@@ -47,6 +51,9 @@ export function nativeRequest<T>(socketPath: string, route: string): Promise<T> 
                 }
             });
         });
+        const onAbort = () => request.destroy(new Error('Daemonitor request aborted'));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        request.on('close', () => signal?.removeEventListener('abort', onAbort));
         request.on('timeout', () => request.destroy(new Error('Daemonitor request timed out')));
         request.on('error', reject);
     });
@@ -205,6 +212,8 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = resolveProcessInfoPath(config.logFile);
     let stopped = false;
+    const flagAbort = new AbortController();
+    const flagTasks: Promise<void>[] = [];
     let failure: string | undefined;
     let coreProcess: ChildProcess | undefined;
     let watcher: ChildProcess | undefined;
@@ -229,11 +238,15 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
         }
     };
 
+    const stopFile = path.join(config.stateDir, 'stop');
+    const shutdownRequested = () => stopped || flagAbort.signal.aborted || fs.existsSync(stopFile);
     process.on('SIGTERM', () => {
         stopped = true;
+        flagAbort.abort();
     });
     process.on('SIGINT', () => {
         stopped = true;
+        flagAbort.abort();
     });
 
     fs.mkdirSync(path.dirname(config.logFile), { recursive: true });
@@ -339,43 +352,55 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
                 }
 
                 for (const p of snapshot.processes ?? []) {
+                    if (shutdownRequested()) break;
+                    const known = seen.get(p.pid);
+                    if (known && known.start !== p.start_time_ms) continue;
                     const identity = `${p.pid}:${p.start_time_ms}`;
                     const state = flagState.get(identity) ?? { nextAt: 0, attempts: 0 };
                     if (!p.heap_available || state.attempts >= MAX_FLAG_FETCH_ATTEMPTS || Date.now() < state.nextAt) continue;
                     const nextAttempt = state.attempts + 1;
-                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: state.lastAvailability });
-                    try {
-                        const flags = await nativeRequest<FlagMetadata>(
-                            socket,
-                            `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`
-                        );
-                        if (flags.availability !== state.lastAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
-                            fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                    const previousAvailability = state.lastAvailability;
+                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: previousAvailability });
+                    flagTasks.push((async () => {
+                        try {
+                            const flags = await nativeRequest<FlagMetadata>(
+                                socket,
+                                `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`,
+                                flagAbort.signal
+                            );
+                            if (shutdownRequested()) return;
+                            if (flags.availability !== previousAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
+                                fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                            }
+                            if (flags.availability !== 'available') {
+                                flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
+                                return;
+                            }
+                            flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
+                            const values = vmFlags(flags);
+                            fs.appendFileSync(processInfoFile, `${p.pid}\t${NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
+                            spool({
+                                run_id: config.runId,
+                                data: '',
+                                process_info: { pid: String(p.pid), name: NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
+                            });
+                            pump();
+                        } catch (error) {
+                            if (flagAbort.signal.aborted) return;
+                            console.error(`VM flags unavailable: ${String(error)}`);
                         }
-                        if (flags.availability !== 'available') {
-                            flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
-                            continue;
-                        }
-                        flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
-                        const values = vmFlags(flags);
-                        fs.appendFileSync(processInfoFile, `${p.pid}\t${NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
-                        spool({
-                            run_id: config.runId,
-                            data: '',
-                            process_info: { pid: String(p.pid), name: NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
-                        });
-                    } catch (error) {
-                        console.error(`VM flags unavailable: ${String(error)}`);
-                    }
+                    })());
                 }
                 pump();
             }
+            if (shutdownRequested()) flagAbort.abort();
+            await Promise.allSettled(flagTasks);
         })().catch(error => {
             failure = String(error);
             stopped = true;
         });
 
-        while (!stopped && !fs.existsSync(path.join(config.stateDir, 'stop'))) {
+        while (!shutdownRequested()) {
             if (watcher.exitCode !== null || coreProcess.exitCode !== null) {
                 failure = 'Daemonitor exited during collection';
                 break;
@@ -383,6 +408,8 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
             pump();
             await pause(250);
         }
+        stopped = true;
+        flagAbort.abort();
         await terminate(watcher);
         await reader;
     } catch (error) {

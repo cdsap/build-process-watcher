@@ -214247,24 +214247,26 @@ async function run() {
         if (collector === 'daemonitor') {
             if (!daemonitorState) {
                 core.warning('Daemonitor collector did not finish starting; skipping post-step shutdown.');
-                return;
+                collectorUploadsComplete = false;
             }
-            const stopped = await (0, daemonitor_1.stopDaemonitor)(daemonitorState);
-            process.env.LOG_FILE = stopped.config.logFile;
-            process.env.RUN_ID = stopped.config.runId;
-            collectorUploadsComplete = stopped.complete && !stopped.error;
-            if (!collectorUploadsComplete) {
-                core.warning(`Daemonitor run will remain unfinished: ${stopped.error || 'pending uploads'}`);
-            }
-            if (debugMode || !collectorUploadsComplete) {
-                const outputDir = path.dirname(stopped.config.logFile);
-                for (const file of (0, daemonitor_1.daemonitorArtifacts)(stopped.config)) {
-                    if (!fs.existsSync(file))
-                        continue;
-                    const artifactRunId = stopped.config.runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
-                    const destination = path.join(outputDir, `daemonitor-${artifactRunId}-${path.basename(file)}`);
-                    fs.copyFileSync(file, destination);
-                    collectorArtifacts.push(destination);
+            else {
+                const stopped = await (0, daemonitor_1.stopDaemonitor)(daemonitorState);
+                process.env.LOG_FILE = stopped.config.logFile;
+                process.env.RUN_ID = stopped.config.runId;
+                collectorUploadsComplete = stopped.complete && !stopped.error;
+                if (!collectorUploadsComplete) {
+                    core.warning(`Daemonitor run will remain unfinished: ${stopped.error || 'pending uploads'}`);
+                }
+                if (debugMode || !collectorUploadsComplete) {
+                    const outputDir = path.dirname(stopped.config.logFile);
+                    for (const file of (0, daemonitor_1.daemonitorArtifacts)(stopped.config)) {
+                        if (!fs.existsSync(file))
+                            continue;
+                        const artifactRunId = stopped.config.runId.replace(/[^a-zA-Z0-9_.-]/g, '_');
+                        const destination = path.join(outputDir, `daemonitor-${artifactRunId}-${path.basename(file)}`);
+                        fs.copyFileSync(file, destination);
+                        collectorArtifacts.push(destination);
+                    }
                 }
             }
         }
@@ -215394,8 +215396,12 @@ const daemonitor_outbox_1 = __nccwpck_require__(831);
 const report_1 = __nccwpck_require__(47185);
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const MAX_FLAG_FETCH_ATTEMPTS = 5;
-function nativeRequest(socketPath, route) {
+function nativeRequest(socketPath, route, signal) {
     return new Promise((resolve, reject) => {
+        if (signal === null || signal === void 0 ? void 0 : signal.aborted) {
+            reject(new Error('Daemonitor request aborted'));
+            return;
+        }
         const request = http.get({ socketPath, path: route, timeout: 5000 }, response => {
             let body = '';
             response.on('data', data => {
@@ -215415,6 +215421,9 @@ function nativeRequest(socketPath, route) {
                 }
             });
         });
+        const onAbort = () => request.destroy(new Error('Daemonitor request aborted'));
+        signal === null || signal === void 0 ? void 0 : signal.addEventListener('abort', onAbort, { once: true });
+        request.on('close', () => signal === null || signal === void 0 ? void 0 : signal.removeEventListener('abort', onAbort));
         request.on('timeout', () => request.destroy(new Error('Daemonitor request timed out')));
         request.on('error', reject);
     });
@@ -215566,6 +215575,8 @@ async function runDaemonitor(config) {
     const database = path.join(config.stateDir, 'watcher.db');
     const processInfoFile = (0, report_1.resolveProcessInfoPath)(config.logFile);
     let stopped = false;
+    const flagAbort = new AbortController();
+    const flagTasks = [];
     let failure;
     let coreProcess;
     let watcher;
@@ -215588,11 +215599,15 @@ async function runDaemonitor(config) {
             });
         }
     };
+    const stopFile = path.join(config.stateDir, 'stop');
+    const shutdownRequested = () => stopped || flagAbort.signal.aborted || fs.existsSync(stopFile);
     process.on('SIGTERM', () => {
         stopped = true;
+        flagAbort.abort();
     });
     process.on('SIGINT', () => {
         stopped = true;
+        flagAbort.abort();
     });
     fs.mkdirSync(path.dirname(config.logFile), { recursive: true });
     fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${daemonitor_codec_1.DAEMONITOR_HEADER}\n`);
@@ -215677,41 +215692,57 @@ async function runDaemonitor(config) {
                     sequence += requests.length;
                 }
                 for (const p of (_c = snapshot.processes) !== null && _c !== void 0 ? _c : []) {
+                    if (shutdownRequested())
+                        break;
+                    const known = seen.get(p.pid);
+                    if (known && known.start !== p.start_time_ms)
+                        continue;
                     const identity = `${p.pid}:${p.start_time_ms}`;
                     const state = (_d = flagState.get(identity)) !== null && _d !== void 0 ? _d : { nextAt: 0, attempts: 0 };
                     if (!p.heap_available || state.attempts >= MAX_FLAG_FETCH_ATTEMPTS || Date.now() < state.nextAt)
                         continue;
                     const nextAttempt = state.attempts + 1;
-                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: state.lastAvailability });
-                    try {
-                        const flags = await nativeRequest(socket, `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`);
-                        if (flags.availability !== state.lastAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
-                            fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                    const previousAvailability = state.lastAvailability;
+                    flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: previousAvailability });
+                    flagTasks.push((async () => {
+                        try {
+                            const flags = await nativeRequest(socket, `/v1/processes/jvm-flags?pid=${p.pid}&start_time_ms=${p.start_time_ms}`, flagAbort.signal);
+                            if (shutdownRequested())
+                                return;
+                            if (flags.availability !== previousAvailability || nextAttempt === MAX_FLAG_FETCH_ATTEMPTS) {
+                                fs.appendFileSync(path.join(config.stateDir, 'metadata.jsonl'), JSON.stringify(flags) + '\n');
+                            }
+                            if (flags.availability !== 'available') {
+                                flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
+                                return;
+                            }
+                            flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
+                            const values = (0, daemonitor_codec_1.vmFlags)(flags);
+                            fs.appendFileSync(processInfoFile, `${p.pid}\t${daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
+                            spool({
+                                run_id: config.runId,
+                                data: '',
+                                process_info: { pid: String(p.pid), name: daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
+                            });
+                            pump();
                         }
-                        if (flags.availability !== 'available') {
-                            flagState.set(identity, { nextAt: Date.now() + 10000, attempts: nextAttempt, lastAvailability: flags.availability });
-                            continue;
+                        catch (error) {
+                            if (flagAbort.signal.aborted)
+                                return;
+                            console.error(`VM flags unavailable: ${String(error)}`);
                         }
-                        flagState.set(identity, { nextAt: Infinity, attempts: MAX_FLAG_FETCH_ATTEMPTS, lastAvailability: 'available' });
-                        const values = (0, daemonitor_codec_1.vmFlags)(flags);
-                        fs.appendFileSync(processInfoFile, `${p.pid}\t${daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type]}\t${JSON.stringify(values)}\n`);
-                        spool({
-                            run_id: config.runId,
-                            data: '',
-                            process_info: { pid: String(p.pid), name: daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type], vm_flags: values },
-                        });
-                    }
-                    catch (error) {
-                        console.error(`VM flags unavailable: ${String(error)}`);
-                    }
+                    })());
                 }
                 pump();
             }
+            if (shutdownRequested())
+                flagAbort.abort();
+            await Promise.allSettled(flagTasks);
         })().catch(error => {
             failure = String(error);
             stopped = true;
         });
-        while (!stopped && !fs.existsSync(path.join(config.stateDir, 'stop'))) {
+        while (!shutdownRequested()) {
             if (watcher.exitCode !== null || coreProcess.exitCode !== null) {
                 failure = 'Daemonitor exited during collection';
                 break;
@@ -215719,6 +215750,8 @@ async function runDaemonitor(config) {
             pump();
             await pause(250);
         }
+        stopped = true;
+        flagAbort.abort();
         await terminate(watcher);
         await reader;
     }
