@@ -435,3 +435,19 @@ describe('compact JSON samples', () => {
     });
   });
 });
+
+test('normalizes mixed live and replay observations without inventing heap data', () => {
+  const shared = loadShared();
+  const payload = {
+    samples: [{ Timestamp: 1000, PID: '1', Name: 'GradleDaemon', RSS: 400, HeapUsed: 200 }],
+    bazel_observations: [{ Timestamp: 2000, PID: '2', RSS: 275, ProcessStartTimeMs: 500 }],
+  };
+  const live = shared.normalizeReportData(payload);
+  const replay = shared.parseJsonText(JSON.stringify(shared.compactReportData(live)));
+  expect(live.samples).toHaveLength(2);
+  expect(shared.normalizeReportData(live).samples).toHaveLength(2);
+  expect(replay.samples[1]).toMatchObject({ PID: '2', Name: 'Bazel Server', RSS: 275, HeapUsed: null });
+  const chart = shared.buildReplayData(replay.samples, [1000, 2000]);
+  expect(chart.series['Bazel Server|2'].rss).toEqual([null, 275]);
+  expect(chart.series['Bazel Server|2'].heap).toEqual([null, null]);
+});

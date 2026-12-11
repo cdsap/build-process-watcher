@@ -214988,6 +214988,7 @@ exports.isNonNegativeNumber = exports.NATIVE_PROCESS_NAMES = exports.DAEMONITOR_
 exports.daemonitorSupports = daemonitorSupports;
 exports.daemonitorBinaryNames = daemonitorBinaryNames;
 exports.resolveCollector = resolveCollector;
+exports.bazelObservations = bazelObservations;
 exports.encodeSnapshot = encodeSnapshot;
 exports.metricRequests = metricRequests;
 exports.vmFlags = vmFlags;
@@ -215030,6 +215031,36 @@ function resolveCollector(value, binDir, platform = process.platform, arch = pro
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
     }
     return { kind: 'daemonitor', binDir: absolute };
+}
+function bazelObservations(processes, invocations, startedAt, seen) {
+    const servers = processes.filter(process => process.type === 'BAZEL_SERVER');
+    const observations = [];
+    for (const invocation of invocations) {
+        const candidates = servers.filter(server => invocation.workspace && server.project_path === invocation.workspace &&
+            (!invocation.outputBase || invocation.outputBase === server.bazel_output_base));
+        if (candidates.length !== 1)
+            continue;
+        const server = candidates[0];
+        const { pid, start_time_ms: start, sampled_at_ms: at } = server;
+        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
+            at < Math.max(start, startedAt, invocation.startedAtMs))
+            continue;
+        const rss = (0, exports.isNonNegativeNumber)(server.resident_bytes) ? server.resident_bytes / 1048576 : server.rss_memory_mb;
+        if (!(0, exports.isNonNegativeNumber)(rss))
+            continue;
+        const prior = seen.get(pid);
+        if (prior && (prior.start !== start || prior.at >= at))
+            continue;
+        seen.set(pid, { start, at });
+        observations.push({
+            Timestamp: at,
+            ElapsedTime: Math.floor((at - startedAt) / 1000),
+            PID: String(pid),
+            RSS: rss,
+            ProcessStartTimeMs: start,
+        });
+    }
+    return observations;
 }
 function encodeSnapshot(snapshot, startedAtMs, seen) {
     var _a, _b, _c, _d, _e, _f, _g;
@@ -215570,6 +215601,7 @@ function killRecordedProcess(pid) {
     }
 }
 async function runDaemonitor(config) {
+    var _a;
     const socket = coreEndpoint(config.stateDir);
     const [cliName, coreName] = (0, daemonitor_codec_1.daemonitorBinaryNames)();
     const database = path.join(config.stateDir, 'watcher.db');
@@ -215585,6 +215617,12 @@ async function runDaemonitor(config) {
     let samples = 0;
     let sequence = 0;
     const flagState = new Map();
+    const bazelSeen = new Map();
+    const invocationFile = path.join(config.stateDir, 'bazel-invocations.jsonl');
+    const readInvocations = () => fs.existsSync(invocationFile)
+        ? fs.readFileSync(invocationFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
+    let latestSnapshot = 0;
     const seen = new Map();
     const transport = new daemonitor_outbox_1.BackendTransport(config);
     const spool = (payload) => {
@@ -215613,7 +215651,18 @@ async function runDaemonitor(config) {
     fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${daemonitor_codec_1.DAEMONITOR_HEADER}\n`);
     fs.writeFileSync(processInfoFile, '');
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
+    fs.writeFileSync(config.logFile + '.bazel.jsonl', '');
     const startedAt = Date.now();
+    const storeBazelSnapshot = (snapshot) => {
+        var _a;
+        if (typeof snapshot.sampled_at_ms === 'number')
+            latestSnapshot = Math.max(latestSnapshot, snapshot.sampled_at_ms);
+        for (const observation of (0, daemonitor_codec_1.bazelObservations)((_a = snapshot.processes) !== null && _a !== void 0 ? _a : [], readInvocations(), startedAt, bazelSeen)) {
+            fs.appendFileSync(config.logFile + '.bazel.jsonl', JSON.stringify(observation) + '\n');
+            spool({ run_id: config.runId, bazel_observation: observation });
+            samples++;
+        }
+    };
     try {
         coreProcess = (0, child_process_1.spawn)(path.join(config.binDir, coreName), [
             '-socket',
@@ -215670,6 +215719,7 @@ async function runDaemonitor(config) {
             var _a, _b, _c, _d;
             for await (const line of lines) {
                 const snapshot = JSON.parse(line);
+                storeBazelSnapshot(snapshot);
                 snapshot.processes = (_b = (_a = snapshot.processes) === null || _a === void 0 ? void 0 : _a.filter(p => daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type])) !== null && _b !== void 0 ? _b : [];
                 const raw = {
                     sampled_at_ms: snapshot.sampled_at_ms,
@@ -215749,6 +215799,22 @@ async function runDaemonitor(config) {
             }
             pump();
             await pause(250);
+        }
+        // An incremental Bazel build may finish before the next collector poll.
+        const requestedSample = fs.existsSync(stopFile) && ((_a = readInvocations().at(-1)) === null || _a === void 0 ? void 0 : _a.startedAtMs);
+        const finalPollDeadline = Date.now() + Math.min(6500, config.interval * 1000 + 1000);
+        while (!stopped && requestedSample && latestSnapshot < requestedSample &&
+            watcher.exitCode === null && coreProcess.exitCode === null && Date.now() < finalPollDeadline) {
+            // The CLI watcher may poll just before the core publishes its next snapshot.
+            try {
+                storeBazelSnapshot(await nativeRequest(socket, '/v1/processes'));
+            }
+            catch (error) {
+                console.warn(`Could not read final Bazel snapshot: ${String(error)}`);
+                break;
+            }
+            if (latestSnapshot < requestedSample)
+                await pause(250);
         }
         stopped = true;
         flagAbort.abort();
@@ -216237,7 +216303,14 @@ function generateJsonReport(logFile, outputFile, hasGcData) {
         }
     }
     const payload = buildJsonReport(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
-    fs.writeFileSync(outputFile, JSON.stringify(payload, null, 2));
+    const bazelFile = logFile + '.bazel.jsonl';
+    const observations = fs.existsSync(bazelFile)
+        ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
+    fs.writeFileSync(outputFile, JSON.stringify({
+        ...payload,
+        ...(observations.length ? { bazel_observations: observations } : {}),
+    }, null, 2));
 }
 function generateCsvReport(logFile, outputFile, hasGcData) {
     const header = ['elapsed_time', 'pid', 'name', 'heap_used_mb', 'heap_capacity_mb', 'rss_mb', 'gc_time_s', 'jit_compiled_methods', 'jit_failed_compilations', 'jit_invalidated_compilations', 'jit_compilation_time_s', 'classes_loaded', 'classes_unloaded', 'class_load_time_s'];

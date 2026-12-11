@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import { resolveCollector, startDaemonitor } from './lib/daemonitor';
 import { installDaemonitor } from './lib/daemonitor_install';
 import * as core from '@actions/core';
@@ -160,6 +161,27 @@ async function run() {
     core.exportVariable('BPW_COLLECTOR', collector.kind);
     core.saveState('daemonitor_state_dir', stateDir);
     core.exportVariable('BPW_DAEMONITOR_STATE_DIR', stateDir);
+    if (process.platform !== 'win32') {
+      const bazel = (process.env.PATH || '').split(path.delimiter).filter(Boolean)
+        .map(dir => path.resolve(dir, 'bazel')).find(file => {
+          try {
+            fs.accessSync(file, fs.constants.X_OK);
+            return fs.statSync(file).isFile();
+          } catch { return false; }
+        });
+      if (bazel) {
+        const shimDir = path.join(stateDir, 'bazel-bin');
+        try {
+          execFileSync(process.execPath, [
+            path.join(__dirname, '..', 'scripts', 'probe-bazel-discovery.mjs'),
+            'install', shimDir, bazel, path.join(stateDir, 'bazel-invocations.jsonl'),
+          ]);
+          core.addPath(shimDir);
+        } catch (error) {
+          core.warning(`Bazel invocation discovery could not start: ${String(error)}`);
+        }
+      }
+    }
     core.info(`Daemonitor collection started for ${runId}`);
     if (enableBackend && frontendUrl) core.info(`Dashboard: ${frontendUrl}`);
 

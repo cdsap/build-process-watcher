@@ -353,7 +353,7 @@
                 return gcSeconds === null || Number.isNaN(gcSeconds) ? null : gcSeconds;
             }, Number.POSITIVE_INFINITY);
             const ratio = buildExactSeries(samples, timestamps, processName, pid, s => {
-                if (!s.RSS || s.RSS <= 0) return null;
+                if (!Number.isFinite(s.HeapUsed) || !s.RSS || s.RSS <= 0) return null;
                 return s.HeapUsed / s.RSS;
             });
             const jitTime = buildCounterSeries(samples, timestamps, processName, pid, s => isValidMetric(s.JITCompilationTimeMs) ? s.JITCompilationTimeMs / 1000 : null, 'jit_sampled_at_ms');
@@ -808,11 +808,20 @@
     }
 
     function expandSamples(raw) {
-        const samples = Array.isArray(raw?.samples) ? raw.samples : [];
-        if (!samples.length || !Array.isArray(samples[0])) return samples;
-        const fields = Array.isArray(raw?.sample_fields) ? raw.sample_fields : [];
-        if (!fields.length) return [];
-        return samples.map(row => Object.fromEntries(fields.map((field, index) => [field, row[index]])));
+        let samples = Array.isArray(raw?.samples) ? raw.samples : [];
+        if (samples.length && Array.isArray(samples[0])) {
+            const fields = Array.isArray(raw?.sample_fields) ? raw.sample_fields : [];
+            samples = fields.length
+                ? samples.map(row => Object.fromEntries(fields.map((field, index) => [field, row[index]])))
+                : [];
+        }
+        if (!Array.isArray(raw?.bazel_observations) || !raw.bazel_observations.length) return samples;
+        const observations = raw.bazel_observations.map(observation => ({
+            ...observation,
+            Name: 'Bazel Server',
+            BuildSystem: 'bazel',
+        }));
+        return [...samples, ...observations].sort((left, right) => left.Timestamp - right.Timestamp);
     }
 
     function compactSamples(samples) {
@@ -833,10 +842,8 @@
     }
 
     function normalizeReportData(raw) {
-        return {
-            ...(raw || {}),
-            samples: expandSamples(raw)
-        };
+        const { bazel_observations, ...report } = raw || {};
+        return { ...report, samples: expandSamples(raw) };
     }
 
     function compactReportData(raw) {

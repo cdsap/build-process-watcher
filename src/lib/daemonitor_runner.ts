@@ -11,6 +11,7 @@ import {
     NATIVE_PROCESS_NAMES,
     NativeProcess,
     NativeSnapshot,
+    bazelObservations,
     daemonitorBinaryNames,
     encodeSnapshot,
     isNonNegativeNumber,
@@ -222,6 +223,12 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
     let samples = 0;
     let sequence = 0;
     const flagState = new Map<string, { nextAt: number; attempts: number; lastAvailability?: string }>();
+    const bazelSeen = new Map<number, { start: number; at: number }>();
+    const invocationFile = path.join(config.stateDir, 'bazel-invocations.jsonl');
+    const readInvocations = () => fs.existsSync(invocationFile)
+        ? fs.readFileSync(invocationFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
+    let latestSnapshot = 0;
     const seen = new Map<number, { start: number; at: number }>();
     const transport = new BackendTransport(config);
 
@@ -253,7 +260,16 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
     fs.writeFileSync(config.logFile, `Session started: ${new Date().toISOString()}\n${DAEMONITOR_HEADER}\n`);
     fs.writeFileSync(processInfoFile, '');
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
+    fs.writeFileSync(config.logFile + '.bazel.jsonl', '');
     const startedAt = Date.now();
+    const storeBazelSnapshot = (snapshot: NativeSnapshot) => {
+        if (typeof snapshot.sampled_at_ms === 'number') latestSnapshot = Math.max(latestSnapshot, snapshot.sampled_at_ms);
+        for (const observation of bazelObservations(snapshot.processes ?? [], readInvocations(), startedAt, bazelSeen)) {
+            fs.appendFileSync(config.logFile + '.bazel.jsonl', JSON.stringify(observation) + '\n');
+            spool({ run_id: config.runId, bazel_observation: observation });
+            samples++;
+        }
+    };
 
     try {
         coreProcess = spawn(
@@ -319,6 +335,7 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
         const reader = (async () => {
             for await (const line of lines) {
                 const snapshot = JSON.parse(line) as NativeSnapshot;
+                storeBazelSnapshot(snapshot);
                 snapshot.processes = snapshot.processes?.filter(p => NATIVE_PROCESS_NAMES[p.type]) ?? [];
                 const raw = {
                     sampled_at_ms: snapshot.sampled_at_ms,
@@ -407,6 +424,20 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
             }
             pump();
             await pause(250);
+        }
+        // An incremental Bazel build may finish before the next collector poll.
+        const requestedSample = fs.existsSync(stopFile) && readInvocations().at(-1)?.startedAtMs;
+        const finalPollDeadline = Date.now() + Math.min(6500, config.interval * 1000 + 1000);
+        while (!stopped && requestedSample && latestSnapshot < requestedSample &&
+            watcher.exitCode === null && coreProcess.exitCode === null && Date.now() < finalPollDeadline) {
+            // The CLI watcher may poll just before the core publishes its next snapshot.
+            try {
+                storeBazelSnapshot(await nativeRequest<NativeSnapshot>(socket, '/v1/processes'));
+            } catch (error) {
+                console.warn(`Could not read final Bazel snapshot: ${String(error)}`);
+                break;
+            }
+            if (latestSnapshot < requestedSample) await pause(250);
         }
         stopped = true;
         flagAbort.abort();

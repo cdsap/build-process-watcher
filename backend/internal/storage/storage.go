@@ -181,6 +181,32 @@ func (c *Client) AppendSamples(ctx context.Context, runID string, build SampleBu
 	return result, nil
 }
 
+// StoreBazelObservation writes only display telemetry. ArrayUnion makes retries idempotent.
+func (c *Client) StoreBazelObservation(ctx context.Context, runID string, observation models.ProcessObservation) error {
+	doc := c.firestore.Collection("runs").Doc(runID)
+	now := time.Now()
+	return c.firestore.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		existing, err := readRunDocInTx(tx, doc)
+		if err != nil {
+			return err
+		}
+		fields := map[string]interface{}{
+			"run_id":               runID,
+			"id":                   runID,
+			"bazel_observations":   firestore.ArrayUnion(observation),
+			"updated_at":           now,
+			"updated_at_timestamp": ToMillis(now),
+		}
+		if existing == nil || existing.StartTime.IsZero() {
+			fields["start_time"] = now
+		}
+		if existing == nil || existing.CreatedAt.IsZero() {
+			fields["created_at"] = now
+		}
+		return tx.Set(doc, fields, firestore.MergeAll)
+	})
+}
+
 // StoreSamples appends already-parsed samples (tests and callers that own timestamps).
 func (c *Client) StoreSamples(ctx context.Context, runID string, samples []models.Sample) error {
 	_, err := c.AppendSamples(ctx, runID, func(time.Time) ([]models.Sample, error) {

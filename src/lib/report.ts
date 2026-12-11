@@ -171,7 +171,14 @@ export function generateJsonReport(logFile: string, outputFile: string, hasGcDat
         }
     }
     const payload = buildJsonReport(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
-    fs.writeFileSync(outputFile, JSON.stringify(payload, null, 2));
+    const bazelFile = logFile + '.bazel.jsonl';
+    const observations = fs.existsSync(bazelFile)
+        ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
+    fs.writeFileSync(outputFile, JSON.stringify({
+        ...payload,
+        ...(observations.length ? { bazel_observations: observations } : {}),
+    }, null, 2));
 }
 
 export function generateCsvReport(logFile: string, outputFile: string, hasGcData: boolean): void {

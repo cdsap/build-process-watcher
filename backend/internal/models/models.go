@@ -27,6 +27,15 @@ type Sample struct {
 	Freshness                  *FreshnessTiming    `json:"Freshness,omitempty" firestore:"freshness,omitempty"`
 }
 
+// ProcessObservation is RSS-only telemetry for display. It never enters Samples.
+type ProcessObservation struct {
+	Timestamp          int64
+	ElapsedTime        int
+	PID                string
+	RSS                float64
+	ProcessStartTimeMs int64
+}
+
 // MetricMeasurements records source acquisition times, independent of snapshot/upload time.
 // A present object with omitted family times means acquisition time is unknown.
 type MetricMeasurements struct {
@@ -76,6 +85,7 @@ type RunDoc struct {
 	UpdatedAt                time.Time                 `firestore:"updated_at"`
 	UpdatedAtTimestamp       int64                     `firestore:"updated_at_timestamp"` // Unix millis for timezone-independent queries
 	Samples                  []Sample                  `firestore:"samples"`
+	BazelObservations        []ProcessObservation      `firestore:"bazel_observations,omitempty"`
 	Finished                 bool                      `firestore:"finished,omitempty"`
 	FinishedAt               time.Time                 `firestore:"finished_at,omitempty"`
 	ExpireAt                 time.Time                 `firestore:"expire_at,omitempty"` // TTL field - set manually in Firestore, used by TTL policy
@@ -164,6 +174,7 @@ func MergePredictionCheckpoint(existing []PredictionCheckpoint, checkpoint Predi
 type RunResponse struct {
 	ProcessActivityForecasts []ProcessActivityForecast `json:"process_activity_forecasts,omitempty"`
 	Samples                  []Sample                  `json:"samples"`
+	BazelObservations        []ProcessObservation      `json:"bazel_observations,omitempty"`
 	ProcessInfo              map[string]ProcessInfo    `json:"process_info,omitempty"`
 	PredictionTarget         string                    `json:"prediction_target,omitempty"`
 	PredictionMode           string                    `json:"prediction_mode,omitempty"`
@@ -195,6 +206,7 @@ type TokenData struct {
 
 // IngestRequest is the request body for data ingestion
 type IngestRequest struct {
+	BazelObservation   *ProcessObservation `json:"bazel_observation,omitempty"`
 	MetricMeasurements *MetricMeasurements `json:"metric_measurements,omitempty"`
 	RunID              string              `json:"run_id"`
 	Data               string              `json:"data"`

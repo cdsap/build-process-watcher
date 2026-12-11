@@ -63,6 +63,14 @@ func (f *FakeStorage) GetProcesses(ctx context.Context, runID string) (*models.P
 	return processes, nil
 }
 
+func (f *FakeStorage) StoreBazelObservation(_ context.Context, runID string, observation models.ProcessObservation) error {
+	if f.Runs[runID] == nil {
+		f.Runs[runID] = &models.RunDoc{RunID: runID, StartTime: time.Now()}
+	}
+	f.Runs[runID].BazelObservations = append(f.Runs[runID].BazelObservations, observation)
+	return nil
+}
+
 func (f *FakeStorage) AppendSamples(_ context.Context, runID string, build storage.SampleBuildFunc) (*storage.SampleAppendResult, error) {
 	existing := f.Runs[runID]
 	startTime := time.Now()

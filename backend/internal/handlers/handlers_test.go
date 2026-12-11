@@ -833,6 +833,13 @@ func TestActivityAuthIngestJobAndResponse(t *testing.T) {
 			if ingestRec.Code != http.StatusOK || scheduled != 1 || provider.calls != 0 {
 				t.Fatalf("ingest=%d scheduled=%d calls=%d", ingestRec.Code, scheduled, provider.calls)
 			}
+			bazelReq := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(`{"run_id":"activity-run","bazel_observation":{"Timestamp":41000,"ElapsedTime":41,"PID":"42","RSS":300.5,"ProcessStartTimeMs":1000}}`))
+			bazelReq.Header.Set("Authorization", "Bearer "+token)
+			bazelRec := httptest.NewRecorder()
+			h.Ingest(bazelRec, bazelReq)
+			if bazelRec.Code != http.StatusNoContent || scheduled != 1 || len(store.Runs[runID].Samples) != 3 || len(store.StoredProcessInfo) != 0 {
+				t.Fatalf("Bazel ingest=%d scheduled=%d stored samples=%+v metadata=%+v", bazelRec.Code, scheduled, store.Runs[runID].Samples, store.StoredProcessInfo)
+			}
 			jobReq := httptest.NewRequest(http.MethodPost, "/internal/prediction-jobs", strings.NewReader(`{"run_id":"activity-run"}`))
 			jobReq.Header.Set(predictionqueue.JobTokenHeader, "job-secret")
 			jobRec := httptest.NewRecorder()
@@ -848,6 +855,9 @@ func TestActivityAuthIngestJobAndResponse(t *testing.T) {
 			}
 			if responseRec.Code != http.StatusOK || len(response.ProcessActivityForecasts) != 2 || response.PredictionTarget != "class_loading" || response.ProcessActivityForecasts[0].Status != "unavailable" || response.ProcessActivityForecasts[0].CreatedAtMs != 21000 || len(response.ProcessActivityForecasts[0].Points) != 0 {
 				t.Fatalf("response=%+v", response)
+			}
+			if len(response.BazelObservations) != 1 || response.BazelObservations[0].PID != "42" || len(response.Samples) != 3 {
+				t.Fatalf("unexpected mixed run response: %+v", response)
 			}
 			for _, forecast := range response.ProcessActivityForecasts {
 				if forecast.Status != "unavailable" || len(forecast.Points) != 0 {
