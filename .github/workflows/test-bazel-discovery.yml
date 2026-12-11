@@ -1,0 +1,49 @@
+name: Bazel discovery prototype
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [spike/bazel-discovery-hosted-validation]
+
+permissions:
+  contents: read
+
+jobs:
+  discovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      USE_BAZEL_VERSION: 9.3.3
+      DAEMONITOR_COMMIT: 782c6768c48d3cfe237a6d96dc23fddd46cc3b2c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: bazel-contrib/setup-bazel@0.19.0
+      - name: Build Daemonitor
+        run: bash scripts/build-daemonitor.sh "$DAEMONITOR_COMMIT" "$RUNNER_TEMP/daemonitor"
+      - name: Install the invocation probe for subsequent steps
+        shell: bash
+        run: |
+          real_bazel="$(command -v bazel)"
+          "$real_bazel" --version
+          node scripts/probe-bazel-discovery.mjs install "$RUNNER_TEMP/bazel-probe-bin" "$real_bazel" "$RUNNER_TEMP/bazel-invocations.jsonl"
+          echo "$RUNNER_TEMP/bazel-probe-bin" >> "$GITHUB_PATH"
+          echo "REAL_BAZEL=$real_bazel" >> "$GITHUB_ENV"
+      - name: Verify warm-server attribution and command transparency
+        run: python3 scripts/verify-bazel-discovery.py "$REAL_BAZEL" "$RUNNER_TEMP/daemonitor" "$RUNNER_TEMP/bazel-invocations.jsonl"
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bazel-discovery-${{ matrix.runner }}
+          path: ${{ runner.temp }}/bpw-bazel-validation/*.log
