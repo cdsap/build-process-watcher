@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/cdsap/build-process-watcher/backend/internal/models"
@@ -40,6 +41,23 @@ func (h *Handlers) Ingest(w http.ResponseWriter, r *http.Request) {
 
 	if req.RunID == "" {
 		http.Error(w, "Missing run_id", http.StatusBadRequest)
+		return
+	}
+
+	if observation := req.BazelObservation; observation != nil {
+		pid, err := strconv.ParseUint(observation.PID, 10, 32)
+		if req.Data != "" || req.ProcessInfo != nil || req.Freshness != nil || req.MetricMeasurements != nil ||
+			err != nil || pid == 0 || observation.ProcessStartTimeMs <= 0 ||
+			observation.Timestamp < observation.ProcessStartTimeMs || observation.ElapsedTime < 0 || observation.RSS < 0 {
+			http.Error(w, "Invalid Bazel observation", http.StatusBadRequest)
+			return
+		}
+		if err := h.storage.StoreBazelObservation(r.Context(), req.RunID, *observation); err != nil {
+			log.Printf("Failed to store Bazel observation: %v", err)
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 

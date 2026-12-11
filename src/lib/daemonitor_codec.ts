@@ -56,6 +56,8 @@ export function resolveCollector(
 }
 
 export interface NativeProcess {
+    project_path?: string;
+    bazel_output_base?: string;
     jvm_sampled_at_ms?: { jit?: number; classes?: number } | null;
     pid: number;
     start_time_ms: number;
@@ -80,6 +82,54 @@ export interface NativeProcess {
         unloaded_total?: number | null;
         time_seconds?: number | null;
     } | null;
+}
+
+interface BazelInvocation {
+    startedAtMs: number;
+    workspace: string | null;
+    outputBase: string | null;
+}
+
+export interface BazelObservation {
+    Timestamp: number;
+    ElapsedTime: number;
+    PID: string;
+    RSS: number;
+    ProcessStartTimeMs: number;
+}
+
+export function bazelObservations(
+    processes: NativeProcess[],
+    invocations: BazelInvocation[],
+    startedAt: number,
+    seen: Map<number, { start: number; at: number }>
+): BazelObservation[] {
+    const servers = processes.filter(process => process.type === 'BAZEL_SERVER');
+    const observations: BazelObservation[] = [];
+    for (const invocation of invocations) {
+        const candidates = servers.filter(server =>
+            invocation.workspace && server.project_path === invocation.workspace &&
+            (!invocation.outputBase || invocation.outputBase === server.bazel_output_base)
+        );
+        if (candidates.length !== 1) continue;
+        const server = candidates[0];
+        const { pid, start_time_ms: start, sampled_at_ms: at } = server;
+        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
+            at < Math.max(start, startedAt, invocation.startedAtMs)) continue;
+        const rss = isNonNegativeNumber(server.resident_bytes) ? server.resident_bytes / 1048576 : server.rss_memory_mb;
+        if (!isNonNegativeNumber(rss)) continue;
+        const prior = seen.get(pid);
+        if (prior && (prior.start !== start || prior.at >= at)) continue;
+        seen.set(pid, { start, at });
+        observations.push({
+            Timestamp: at,
+            ElapsedTime: Math.floor((at - startedAt) / 1000),
+            PID: String(pid),
+            RSS: rss,
+            ProcessStartTimeMs: start,
+        });
+    }
+    return observations;
 }
 
 export interface NativeSnapshot {

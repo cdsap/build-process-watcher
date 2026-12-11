@@ -66,6 +66,7 @@ func (h *Handlers) GetRun(w http.ResponseWriter, r *http.Request) {
 
 	var response models.RunResponse
 	response.Samples = runDoc.Samples
+	response.BazelObservations = runDoc.BazelObservations
 	response.ProcessInfo = processDoc.ProcessInfo
 	response.PredictionMode = runDoc.PredictionMode
 	response.PredictionThrottleS = runDoc.PredictionThrottleS

@@ -194,7 +194,8 @@
         const content = document.getElementById('prediction-panel-content');
         if (!panel || !content) return;
         const hasProcessForecasts = Array.isArray(data?.process_forecasts) && data.process_forecasts.length > 0;
-        const predictionMode = data?.prediction_mode;
+        const predictionMode = data?.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel')
+            ? 'disabled' : data?.prediction_mode;
         const predictionEnabled = predictionMode === 'predict'
             || predictionMode === 'forecast'
             || predictionMode === 'bqml-boosted'
@@ -661,7 +662,8 @@
         const formatDur = (s) => s < 60 ? s + 's' : (Math.floor(s / 60) + 'm' + (s % 60 ? ' ' + Math.round(s % 60) + 's' : ''));
         const predictionCheckpoints = BpwPredictionView.normalizeCheckpoints(data.prediction_checkpoints);
         const hasProcessForecasts = Array.isArray(data.process_forecasts) && data.process_forecasts.length > 0;
-        const predictionMode = data.prediction_mode;
+        const predictionMode = data.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel')
+            ? 'disabled' : data.prediction_mode;
         const predictionEnabled = predictionMode === 'predict'
             || predictionMode === 'forecast'
             || predictionMode === 'bqml-boosted'
@@ -812,7 +814,7 @@
                 <div class="run-kpi">
                     <div class="run-kpi-label">Peak RSS</div>
                     <div class="run-kpi-value" id="kpi-peak-rss">${formatMb(maxRssAllProcesses)}</div>
-                    <div class="run-kpi-note">Total memory across active JVMs</div>
+                    <div class="run-kpi-note">Total memory across monitored processes</div>
                 </div>
                 <div class="run-kpi">
                     <div class="run-kpi-label">Peak Heap</div>
@@ -995,7 +997,7 @@
                 return gcSeconds === null || Number.isNaN(gcSeconds) ? null : gcSeconds;
             });
             const ratio = buildForwardFilledSeries(samples, timestamps, processName, pid, s => {
-                if (!s.RSS || s.RSS <= 0) return null;
+                if (!Number.isFinite(s.HeapUsed) || !s.RSS || s.RSS <= 0) return null;
                 return s.HeapUsed / s.RSS;
             }, Number.POSITIVE_INFINITY);
 

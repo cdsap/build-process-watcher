@@ -75,12 +75,13 @@ func processDocWithFlags(runID string, pid, name string, flags []string) *models
 func sampleDoc(export bool, finished bool, samples int) *models.RunDoc {
 	fin := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
 	doc := &models.RunDoc{
-		RunID:            "run-a",
-		ExportToBigquery: export,
-		Finished:         finished,
-		FinishedAt:       fin,
-		UpdatedAt:        fin,
-		Samples:          make([]models.Sample, samples),
+		RunID:             "run-a",
+		ExportToBigquery:  export,
+		Finished:          finished,
+		FinishedAt:        fin,
+		UpdatedAt:         fin,
+		Samples:           make([]models.Sample, samples),
+		BazelObservations: []models.ProcessObservation{{PID: "42", RSS: 200}},
 	}
 	for i := 0; i < samples; i++ {
 		doc.Samples[i] = models.Sample{PID: "1", Name: "GradleDaemon"}

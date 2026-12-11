@@ -1,3 +1,4 @@
+import { bazelObservations } from '../src/lib/daemonitor_codec';
 import { resolveCollector, encodeSnapshot, metricRequests, vmFlags, BackendTransport, flushOutbox, DaemonitorConfig } from '../src/lib/daemonitor';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -208,4 +209,18 @@ it('sends timed samples individually even without freshness and guards row align
 it('leaves acquisition times unknown instead of using snapshot times', () => {
   const encoded = encodeSnapshot({ processes: [sample()] }, 1000, new Map());
   expect(encoded.measurements).toEqual([{ process_start_time_ms: 1000 }]);
+});
+
+test('attributes concurrent Bazel observations and keeps them out of JVM samples', () => {
+  const a = sample({ pid: 101, type: 'BAZEL_SERVER', project_path: '/a', bazel_output_base: '/default' });
+  const b = sample({ pid: 102, type: 'BAZEL_SERVER', project_path: '/b', bazel_output_base: '/custom' });
+  const invocations = [
+    { workspace: '/a', outputBase: null, startedAtMs: 5000 },
+    { workspace: '/b', outputBase: '/custom', startedAtMs: 5000 },
+  ];
+  const seen = new Map();
+  expect(bazelObservations([a, b], invocations, 2000, seen).map(entry => entry.PID)).toEqual(['101', '102']);
+  expect(bazelObservations([a, b], invocations, 2000, seen)).toEqual([]);
+  expect(bazelObservations([a, { ...a, pid: 103 }, b], invocations, 2000, new Map()).map(entry => entry.PID)).toEqual(['102']);
+  expect(encodeSnapshot({ processes: [a, b, sample()] }, 2000, new Map()).lines).toHaveLength(1);
 });

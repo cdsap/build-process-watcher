@@ -39,6 +39,7 @@ type Handlers struct {
 type RunStore interface {
 	GetRun(ctx context.Context, runID string) (*models.RunDoc, error)
 	GetProcesses(ctx context.Context, runID string) (*models.ProcessDoc, error)
+	StoreBazelObservation(ctx context.Context, runID string, observation models.ProcessObservation) error
 	AppendSamples(ctx context.Context, runID string, build storage.SampleBuildFunc) (*storage.SampleAppendResult, error)
 	StoreProcessInfo(ctx context.Context, runID string, processInfo models.ProcessInfo) error
 	AppendProcessForecasts(ctx context.Context, runID string, forecasts []models.ProcessForecast) error
