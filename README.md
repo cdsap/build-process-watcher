@@ -91,7 +91,7 @@ On Linux and macOS, Build Process Watcher automatically detects local Bazel serv
 | `bqml-boosted` | Trained BigQuery ML boosted-tree forecasts | Requires the configured trained-model provider (memory only) |
 | `tabpfn` | TabPFN GPU inference on a VM | **TabPFN is disabled by default; available only when its VM/provider is available.** Selecting the input does not start the VM or guarantee forecasts. |
 
-- **Class-loading target (`prediction_target: class_loading`):** Predicts additional classes loaded over `+60s` for `GradleDaemon` and `KotlinCompileDaemon` (supported with `predict`, `forecast`, or `tabpfn`). See the [prediction guide](docs/prediction.md), [forecast guide](docs/forecast-guide.md), and [class-loading contract](docs/class-loading-prediction.md).
+- **Class-loading target (`prediction_target: class_loading`):** Predicts additional classes loaded over `+60s` for `GradleDaemon` and `KotlinCompileDaemon` (supported with `predict`, `forecast`, or `tabpfn`). See the [prediction guide and workflow example](docs/prediction.md), [forecast guide](docs/forecast-guide.md), and [class-loading contract](docs/class-loading-prediction.md).
 
 ## Outputs
 
