@@ -80,7 +80,7 @@
                     ? `<div class="chart-filters" id="main-chart-filters">
                     <label><input type="checkbox" id="filter-total-rss" checked> Total RSS</label>
                     <label><input type="checkbox" id="filter-rss" checked> RSS</label>
-                    <label><input type="checkbox" id="filter-heap" checked> Heap</label>
+                    ${options.showHeap === false ? '' : '<label><input type="checkbox" id="filter-heap" checked> Heap</label>'}
                 </div>`
                     : '',
                 downloads: [

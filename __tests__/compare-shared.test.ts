@@ -450,4 +450,10 @@ test('normalizes mixed live and replay observations without inventing heap data'
   const chart = shared.buildReplayData(replay.samples, [1000, 2000]);
   expect(chart.series['Bazel Server|2'].rss).toEqual([null, 275]);
   expect(chart.series['Bazel Server|2'].heap).toEqual([null, null]);
+  const traces = shared.buildMetricTraces(chart, [1000, 2000], 1, 'rss');
+  expect(traces.map((trace: { name: string }) => trace.name)).toEqual([
+    'GradleDaemon PID:1 (RSS)',
+    'GradleDaemon PID:1 (Heap)',
+    'Bazel Server PID:2 (RSS)',
+  ]);
 });

@@ -143,3 +143,10 @@ describe('chart viewport', () => {
     expect(calls).not.toContain(2);
   });
 });
+
+test('preserves unavailable readings during playback and interpolation', () => {
+  const view = require('../frontend/public/chart-viewport.js');
+  expect(view.measuredSeriesWithGapBreaks([1000, 2000], [0, null], 0, 1, 1500).y)
+    .toEqual([0, null]);
+  expect(view.visualEndpoint([1000, 2000], [0, null], 1500, 1500)).toBeNull();
+});

@@ -837,6 +837,7 @@
 
             ${window.BpwChartPanels.render({
                 chartIdPrefix: '',
+                showHeap: samples.some(sample => Number.isFinite(sample.HeapUsed)),
                 showGC: hasGCData(samples),
                 showJIT: hasJITData(samples),
                 showClasses: hasClassLoadingData(samples),
@@ -1131,14 +1132,6 @@
                     absoluteMs,
                     allowVisualEndpoint,
                 );
-                const heapSeries = revealMetricSeries(
-                    chartTimestamps,
-                    def.heap,
-                    def.firstRss,
-                    sampleIndex,
-                    absoluteMs,
-                    allowVisualEndpoint,
-                );
                 traces.push({
                     x: rssSeries.x,
                     y: rssSeries.y,
@@ -1149,16 +1142,27 @@
                     line: { color: def.color, width: 3 },
                     connectgaps: false,
                 });
-                traces.push({
-                    x: heapSeries.x,
-                    y: heapSeries.y,
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: `${def.processName} PID:${def.pid} (Heap)`,
-                    uid: `${uidBase}:heap`,
-                    line: { color: def.color, width: 2, dash: 'dash' },
-                    connectgaps: false,
-                });
+                const firstHeap = def.heap.findIndex(Number.isFinite);
+                if (firstHeap !== -1) {
+                    const heapSeries = revealMetricSeries(
+                        chartTimestamps,
+                        def.heap,
+                        firstHeap,
+                        sampleIndex,
+                        absoluteMs,
+                        allowVisualEndpoint,
+                    );
+                    traces.push({
+                        x: heapSeries.x,
+                        y: heapSeries.y,
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: `${def.processName} PID:${def.pid} (Heap)`,
+                        uid: `${uidBase}:heap`,
+                        line: { color: def.color, width: 2, dash: 'dash' },
+                        connectgaps: false,
+                    });
+                }
                 if (allowVisualEndpoint) {
                     appendUnobservedConnectors(
                         traces,
@@ -1792,15 +1796,17 @@
                 return sample ? sample.HeapUsed : null;  // null means "no data" - line won't appear
             });
             
-            traces.push({
-                x: timestamps.map(t => new Date(t)),
-                y: heapData,
-                type: 'scatter',
-                mode: 'lines',
-                name: `${processName} PID:${pid} (Heap)`,
-                line: { color: color, width: 2, dash: 'dash' },
-                connectgaps: false  // Don't connect across null values
-            });
+            if (heapData.some(Number.isFinite)) {
+                traces.push({
+                    x: timestamps.map(t => new Date(t)),
+                    y: heapData,
+                    type: 'scatter',
+                    mode: 'lines',
+                    name: `${processName} PID:${pid} (Heap)`,
+                    line: { color: color, width: 2, dash: 'dash' },
+                    connectgaps: false  // Don't connect across null values
+                });
+            }
         });
         
         const totalSeries = buildTotalRssSeries(samples, timestamps, processKeys);
