@@ -45,6 +45,10 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
     prediction_throttle_s: '20'
 ```
 
+### Bazel
+
+On Linux and macOS, Build Process Watcher automatically detects local Bazel server builds when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel monitoring covers RSS only.
+
 ## Views & Tools
 
 | Surface | Preview | Notes |
