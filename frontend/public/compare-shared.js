@@ -48,7 +48,7 @@
         const total = document.getElementById(totalId);
         const rss = document.getElementById(rssId);
         const heap = document.getElementById(heapId);
-        if (!total || !rss || !heap) return;
+        if (!total || !rss) return;
 
         const applyFilters = () => {
             const chart = document.getElementById(chartId);
@@ -61,7 +61,7 @@
                 } else if (trace.name.includes('(RSS)')) {
                     map[trace.name] = rss.checked ? true : 'legendonly';
                 } else if (trace.name.includes('(Heap)')) {
-                    map[trace.name] = heap.checked ? true : 'legendonly';
+                    map[trace.name] = !heap || heap.checked ? true : 'legendonly';
                 }
             });
             const visArray = chart.data.map(trace => map[trace.name] !== undefined ? map[trace.name] : true);
@@ -88,10 +88,10 @@
             });
             total.checked = totalVisible;
             rss.checked = rssVisible;
-            heap.checked = heapVisible;
+            if (heap) heap.checked = heapVisible;
         };
 
-        [total, rss, heap].forEach(control => {
+        [total, rss, heap].filter(Boolean).forEach(control => {
             if (control.__memoryChartFilterAttached) return;
             control.addEventListener('change', applyFilters);
             control.__memoryChartFilterAttached = true;
@@ -594,16 +594,18 @@
                     opacity: lineOpacity,
                     connectgaps: false
                 });
-                traces.push({
-                    x: frameTimestamps,
-                    y: def.heap.slice(0, frameIndex + 1),
-                    type: 'scatter',
-                    mode: 'lines',
-                    name: `${def.processName} PID:${def.pid} (Heap)`,
-                    line: { color: def.color, width: heapLineWidth, dash: heapDash },
-                    opacity: lineOpacity,
-                    connectgaps: false
-                });
+                if (def.heap.some(Number.isFinite)) {
+                    traces.push({
+                        x: frameTimestamps,
+                        y: def.heap.slice(0, frameIndex + 1),
+                        type: 'scatter',
+                        mode: 'lines',
+                        name: `${def.processName} PID:${def.pid} (Heap)`,
+                        line: { color: def.color, width: heapLineWidth, dash: heapDash },
+                        opacity: lineOpacity,
+                        connectgaps: false
+                    });
+                }
                 return;
             }
             traces.push({
@@ -791,8 +793,8 @@
                 PID: get('pid'),
                 Name: get('name'),
                 RSS: Number(get('rss_mb')) || 0,
-                HeapUsed: Number(get('heap_used_mb')) || 0,
-                HeapCap: Number(get('heap_capacity_mb')) || 0,
+                HeapUsed: get('heap_used_mb')?.trim() ? Number(get('heap_used_mb')) : null,
+                HeapCap: get('heap_capacity_mb')?.trim() ? Number(get('heap_capacity_mb')) : null,
                 GCTime: gcValue !== null && !Number.isNaN(gcValue) ? gcValue * 1000 : null,
                 GCTimeSeconds: gcValue !== null && !Number.isNaN(gcValue) ? gcValue : null,
                 JITCompiledMethods: get('jit_compiled_methods') === '' ? null : Number(get('jit_compiled_methods')),

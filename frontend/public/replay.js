@@ -237,7 +237,7 @@
             <div class="chart-filters" id="single-chart-filters">
                 <label><input type="checkbox" id="filter-single-total-rss" checked> Total RSS</label>
                 <label><input type="checkbox" id="filter-single-rss" checked> RSS</label>
-                <label><input type="checkbox" id="filter-single-heap" checked> Heap</label>
+                ${samples.some(sample => Number.isFinite(sample.HeapUsed)) ? '<label><input type="checkbox" id="filter-single-heap" checked> Heap</label>' : ''}
             </div>
             `,
         })}

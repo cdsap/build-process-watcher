@@ -8,6 +8,7 @@
     'use strict';
 
     function finiteNumber(value) {
+        if (value == null || value === '') return null;
         const number = typeof value === 'number' ? value : Number(value);
         return Number.isFinite(number) ? number : null;
     }
