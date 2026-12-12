@@ -1,14 +1,13 @@
 # Class-loading activity prediction experiment
 
-Status: development implementation; no released action tag is claimed here.
-
-Use the root action at a verified commit containing this feature with:
+Use the root action with a configured activity provider.
 
 ```yaml
-with:
-  prediction_mode: tabpfn
-  prediction_target: class_loading
-  prediction_throttle_s: '20'
+- uses: cdsap/build-process-watcher@v0.8.0
+  with:
+    prediction_mode: forecast
+    prediction_target: class_loading
+    prediction_throttle_s: '20'
 ```
 
 `prediction_target` defaults to `memory`. Class loading is supported with
@@ -18,26 +17,14 @@ Cadence defaults to 20 elapsed seconds (integer range 1–3600), separate from t
 sampling interval and fixed +60-second forecast horizon. Scheduling and inference
 may delay delivery; a cadence is not a delivery-time guarantee.
 
-TabPFN is disabled by default. Its VM, provider, and separate fitted activity
+Managed `predict` and `forecast` modes use their configured hosted provider. TabPFN is disabled by default. Its VM, provider, and separate fitted activity
 model must be available. Selecting this target does not start the VM or train a
 model. Missing usable history and unavailable providers are explicit results;
 neither is a zero-class prediction. No new collector command is needed.
 
-## Provider routing
+## Provider availability
 
-Class-loading requests use `/tabpredict/activity` for `predict` (ready method
-`tabfm`), `/forecast/activity` for `forecast` (ready method `timesfm`), and
-`/tabpfn/activity` for `tabpfn` (ready method `tabpfn`). Each uses its mode's
-existing provider enable flag and timeout. All are disabled unless configured;
-accepting a mode/target pair does not guarantee adapter availability or provision
-a VM. Missing or failing providers produce `unavailable` issuances without points
-and leave ingestion available. Private adapters must pass separate validation
-before production enablement.
-
-Ready responses must identify the selected method and a model version, match the
-same-process sample origin, and contain finite nonnegative count values with
-`total = origin + delta` at exactly +60 seconds. Provider and inference latency
-metadata are preserved. Token-only renewal preserves the existing mode and target.
+A configured provider is required for each mode. Missing or failing providers produce an `unavailable` issuance while sample ingestion continues. The reported method identifies the provider that produced a ready result.
 
 ## Additive response
 
@@ -53,8 +40,7 @@ All values are class counts. Optional method, model version and latency fields
 are descriptive metadata. Status is `ready`, `insufficient_history`, `unavailable`,
 or `fallback`; unavailable/short-history results omit points. Fallbacks must be
 marked and never represented as successful inference by the selected provider.
-The first adapter uses unavailable status rather than fabricating a fallback. Model output is
-clamped to nonnegative counts before public display.
+
 
 Activity is currently scoped to `GradleDaemon` and `KotlinCompileDaemon`, with
 independent PID series within a run. It requires at least 60 seconds of clean
@@ -82,13 +68,3 @@ are rounded only for display.
 
 Declining loading activity is not proof that the JVM is warmed up. There is no
 warm-up classification, JIT prediction, automatic tuning, or OOM verdict here.
-
-## Validation gates
-
-Public contract/UI tests and simulated HTTP tests verify integration only.
-A separate held-out evaluation must compare actual model inference with both
-zero-additional-classes and recent-rate baselines, reporting count errors and
-process/stage breakdowns. A real end-to-end run with the private GPU model must
-produce a +60-second activity point before the experiment is considered fully
-validated. Neither fixture output nor a selected mode proves provider readiness
-or model quality. No quality improvement is claimed by this implementation.
