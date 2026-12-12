@@ -1,3 +1,20 @@
+# v0.8.1
+
+## Added
+
+- Build Process Watcher automatically detects local Bazel server builds on Linux and macOS when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel observations stay out of BigQuery and predictions, including in mixed Gradle and Bazel runs.
+
+## Changed
+
+- Updated the prediction guide with the supported mode and target combinations, a complete workflow example, and provider availability guidance.
+- Public snippets use `cdsap/build-process-watcher@v0.8.1`.
+
+## Rollout
+
+Deploy the updated backend and frontend before publishing the Action tag for hosted live monitoring. Self-hosted remote monitoring also requires the updated backend and frontend. Local collection and JSON artifact generation work without a backend.
+
+---
+
 # v0.8.0
 
 Released 2026-12-08.

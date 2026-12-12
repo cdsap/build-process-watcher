@@ -8,10 +8,10 @@ not prove that a prediction provider ran.
 
 [v0.7.0](https://github.com/cdsap/build-process-watcher/releases/tag/v0.7.0) contains the older `predictive_reliability` input. Its [action metadata](https://github.com/cdsap/build-process-watcher/blob/v0.7.0/action.yaml) does not accept `prediction_mode` or `prediction_throttle_s`.
 
-Use v0.8.0:
+Use v0.8.1:
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.0
+- uses: cdsap/build-process-watcher@v0.8.1
   with:
     prediction_mode: 'predict'
     prediction_throttle_s: '20'
