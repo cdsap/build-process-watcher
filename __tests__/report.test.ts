@@ -239,10 +239,19 @@ describe('loadProcessInfoFromFile', () => {
     });
   });
 
-  it('returns empty object when process_info cannot be read as a file', () => {
+  it('returns empty object when reading process_info fails', () => {
     const logFile = path.join(tmpDir, 'test.log');
-    fs.mkdirSync(path.join(tmpDir, 'test.process_info'));
-    expect(loadProcessInfoFromFile(logFile)).toEqual({});
+    const processInfoFile = path.join(tmpDir, 'test.process_info');
+    fs.writeFileSync(processInfoFile, '12345\tGradleDaemon\t["-Xmx2g"]\n');
+    const readFile = jest.spyOn(jest.requireActual<typeof fs>('fs'), 'readFileSync')
+      .mockImplementationOnce(() => { throw new Error('Permission denied'); });
+
+    try {
+      expect(loadProcessInfoFromFile(logFile)).toEqual({});
+      expect(readFile).toHaveBeenCalledWith(processInfoFile, 'utf8');
+    } finally {
+      readFile.mockRestore();
+    }
   });
 
   it('resolves process_info path for both .log and non-.log filenames', () => {
