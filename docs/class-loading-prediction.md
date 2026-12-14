@@ -3,7 +3,7 @@
 Use the root action with a configured activity provider.
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.1
+- uses: cdsap/build-process-watcher@v0.8.2
   with:
     prediction_mode: forecast
     prediction_target: class_loading
