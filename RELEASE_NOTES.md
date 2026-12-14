@@ -1,3 +1,21 @@
+# v0.8.2
+
+## Added
+
+- **Bazel native-action RSS on Linux.** The live dashboard and JSON replay show separate RSS traces for the Bazel server and each observed native action. Build Process Watcher uses the owning server's PID and start time to keep actions from different servers separate. These samples stay out of BigQuery and predictions.
+- Native-action traces require a matched Daemonitor CLI and Core pair built with [Daemonitor #877](https://github.com/cdsap/daemonitor/pull/877). Supply the pair with `daemonitor_bin_dir`. The bundled Daemonitor 1.4.1 still shows Bazel server RSS.
+
+## Fixed
+
+- Omit unavailable heap traces and the Heap toggle in RSS-only dashboards and replay. Mixed runs still show heap for processes that report it.
+
+## Changed
+
+- Separate process metadata parsing from filesystem access.
+- Public snippets use `cdsap/build-process-watcher@v0.8.2`.
+
+---
+
 # v0.8.1
 
 ## Added
