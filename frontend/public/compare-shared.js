@@ -189,7 +189,7 @@
                 }
                 cursors[processKey] = cursor;
 
-                const recentlySeen = maxGap > 0 && lastSeen[processKey] > 0 && (timestamp - lastSeen[processKey]) <= maxGap;
+                const recentlySeen = list[0]?.Kind !== 'action' && maxGap > 0 && lastSeen[processKey] > 0 && (timestamp - lastSeen[processKey]) <= maxGap;
                 if (lastKnown[processKey] > 0 && (recentlySeen || lastSeen[processKey] === timestamp)) {
                     total += lastKnown[processKey];
                     included[processKey] = lastKnown[processKey];
@@ -228,6 +228,7 @@
     }
 
     function buildForwardFilledSeries(samples, timestamps, processName, pid, valueSelector, maxGapOverride) {
+        if (processName === 'Bazel Action') return buildExactSeries(samples, timestamps, processName, pid, valueSelector);
         const filtered = samples
             .filter(s => s.Name === processName && s.PID === pid)
             .sort((a, b) => a.Timestamp - b.Timestamp);
@@ -588,7 +589,7 @@
                     x: frameTimestamps,
                     y: def.rss.slice(0, frameIndex + 1),
                     type: 'scatter',
-                    mode: 'lines',
+                    mode: def.processName === 'Bazel Action' ? 'lines+markers' : 'lines',
                     name: `${def.processName} PID:${def.pid} (RSS)`,
                     line: { color: def.color, width: lineWidth, dash: lineDash },
                     opacity: lineOpacity,
@@ -820,7 +821,7 @@
         if (!Array.isArray(raw?.bazel_observations) || !raw.bazel_observations.length) return samples;
         const observations = raw.bazel_observations.map(observation => ({
             ...observation,
-            Name: 'Bazel Server',
+            Name: observation.Kind === 'action' ? 'Bazel Action' : 'Bazel Server',
             BuildSystem: 'bazel',
         }));
         return [...samples, ...observations].sort((left, right) => left.Timestamp - right.Timestamp);

@@ -224,3 +224,24 @@ test('attributes concurrent Bazel observations and keeps them out of JVM samples
   expect(bazelObservations([a, { ...a, pid: 103 }, b], invocations, 2000, new Map()).map(entry => entry.PID)).toEqual(['102']);
   expect(encodeSnapshot({ processes: [a, b, sample()] }, 2000, new Map()).lines).toHaveLength(1);
 });
+
+
+test('attaches native actions only to the matching Bazel server incarnation', () => {
+  const server = sample({ pid: 101, type: 'BAZEL_SERVER', project_path: '/a' });
+  const unrelated = sample({ pid: 102, type: 'BAZEL_SERVER', project_path: '/b' });
+  const action = sample({
+    pid: 103, type: 'BAZEL_ACTION', start_time_ms: 5500, owner_pid: 101, owner_start_time_ms: 1000,
+  });
+  const processes = [
+    server, unrelated, action,
+    { ...action, pid: 104, owner_start_time_ms: 999 },
+    { ...action, pid: 105, owner_pid: 102 },
+    { ...action, pid: 106, resident_bytes: null, rss_memory_mb: 0 },
+    { ...action, pid: 107, start_time_ms: 4999 },
+  ];
+  const invocations = [{ workspace: '/a', outputBase: null, startedAtMs: 5000 }];
+  const result = bazelObservations(processes, invocations, 2000, new Map());
+  expect(result.map(entry => entry.PID)).toEqual(['101', '103']);
+  expect(result[1]).toMatchObject({ Kind: 'action', OwnerPID: '101', OwnerStartTimeMs: 1000, RSS: 101.5 });
+  expect(encodeSnapshot({ processes }, 2000, new Map()).lines).toEqual([]);
+});

@@ -47,7 +47,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 ### Bazel
 
-On Linux and macOS, Build Process Watcher automatically detects local Bazel server builds when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel monitoring covers RSS only.
+On Linux and macOS, Build Process Watcher automatically detects local Bazel server builds when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel monitoring covers RSS only. If the collector reports native Bazel actions with server ownership, each observed action PID has its own RSS trace. Use `daemonitor_bin_dir` with a CLI and Core pair that includes [native-action discovery](https://github.com/cdsap/daemonitor/pull/877) while the bundled collector remains on 1.4.1.
 
 ## Views & Tools
 

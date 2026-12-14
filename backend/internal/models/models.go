@@ -34,6 +34,9 @@ type ProcessObservation struct {
 	PID                string
 	RSS                float64
 	ProcessStartTimeMs int64
+	Kind               string `json:"Kind,omitempty" firestore:"Kind,omitempty"`
+	OwnerPID           string `json:"OwnerPID,omitempty" firestore:"OwnerPID,omitempty"`
+	OwnerStartTimeMs   int64  `json:"OwnerStartTimeMs,omitempty" firestore:"OwnerStartTimeMs,omitempty"`
 }
 
 // MetricMeasurements records source acquisition times, independent of snapshot/upload time.

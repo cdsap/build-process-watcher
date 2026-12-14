@@ -2,7 +2,7 @@
 /******/ 	"use strict";
 /******/ 	var __webpack_modules__ = ({
 
-/***/ 931:
+/***/ 777:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -41,30 +41,30 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 const fs = __importStar(__nccwpck_require__(896));
-const daemonitor_1 = __nccwpck_require__(947);
+const daemonitor_1 = __nccwpck_require__(457);
 const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 (0, daemonitor_1.runDaemonitor)(config).catch(error => { console.error(error); process.exitCode = 1; });
 
 
 /***/ }),
 
-/***/ 947:
+/***/ 457:
 /***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.stopDaemonitor = exports.startDaemonitor = exports.runDaemonitor = exports.nativeRequest = exports.flushOutbox = exports.daemonitorArtifacts = exports.BackendTransport = exports.vmFlags = exports.resolveCollector = exports.metricRequests = exports.encodeSnapshot = exports.DAEMONITOR_HEADER = void 0;
-var daemonitor_codec_1 = __nccwpck_require__(374);
+var daemonitor_codec_1 = __nccwpck_require__(804);
 Object.defineProperty(exports, "DAEMONITOR_HEADER", ({ enumerable: true, get: function () { return daemonitor_codec_1.DAEMONITOR_HEADER; } }));
 Object.defineProperty(exports, "encodeSnapshot", ({ enumerable: true, get: function () { return daemonitor_codec_1.encodeSnapshot; } }));
 Object.defineProperty(exports, "metricRequests", ({ enumerable: true, get: function () { return daemonitor_codec_1.metricRequests; } }));
 Object.defineProperty(exports, "resolveCollector", ({ enumerable: true, get: function () { return daemonitor_codec_1.resolveCollector; } }));
 Object.defineProperty(exports, "vmFlags", ({ enumerable: true, get: function () { return daemonitor_codec_1.vmFlags; } }));
-var daemonitor_outbox_1 = __nccwpck_require__(831);
+var daemonitor_outbox_1 = __nccwpck_require__(225);
 Object.defineProperty(exports, "BackendTransport", ({ enumerable: true, get: function () { return daemonitor_outbox_1.BackendTransport; } }));
 Object.defineProperty(exports, "daemonitorArtifacts", ({ enumerable: true, get: function () { return daemonitor_outbox_1.daemonitorArtifacts; } }));
 Object.defineProperty(exports, "flushOutbox", ({ enumerable: true, get: function () { return daemonitor_outbox_1.flushOutbox; } }));
-var daemonitor_runner_1 = __nccwpck_require__(724);
+var daemonitor_runner_1 = __nccwpck_require__(434);
 Object.defineProperty(exports, "nativeRequest", ({ enumerable: true, get: function () { return daemonitor_runner_1.nativeRequest; } }));
 Object.defineProperty(exports, "runDaemonitor", ({ enumerable: true, get: function () { return daemonitor_runner_1.runDaemonitor; } }));
 Object.defineProperty(exports, "startDaemonitor", ({ enumerable: true, get: function () { return daemonitor_runner_1.startDaemonitor; } }));
@@ -73,7 +73,7 @@ Object.defineProperty(exports, "stopDaemonitor", ({ enumerable: true, get: funct
 
 /***/ }),
 
-/***/ 374:
+/***/ 804:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -160,19 +160,43 @@ function resolveCollector(value, binDir, platform = process.platform, arch = pro
     return { kind: 'daemonitor', binDir: absolute };
 }
 function bazelObservations(processes, invocations, startedAt, seen) {
+    var _a;
     const servers = processes.filter(process => process.type === 'BAZEL_SERVER');
-    const observations = [];
+    const matched = new Map();
     for (const invocation of invocations) {
         const candidates = servers.filter(server => invocation.workspace && server.project_path === invocation.workspace &&
             (!invocation.outputBase || invocation.outputBase === server.bazel_output_base));
         if (candidates.length !== 1)
             continue;
         const server = candidates[0];
-        const { pid, start_time_ms: start, sampled_at_ms: at } = server;
-        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
-            at < Math.max(start, startedAt, invocation.startedAtMs))
+        if (![server.pid, server.start_time_ms, server.sampled_at_ms].every(value => Number.isSafeInteger(value) && value > 0) ||
+            server.sampled_at_ms < Math.max(server.start_time_ms, startedAt, invocation.startedAtMs))
             continue;
-        const rss = (0, exports.isNonNegativeNumber)(server.resident_bytes) ? server.resident_bytes / 1048576 : server.rss_memory_mb;
+        const prior = matched.get(server.pid);
+        matched.set(server.pid, {
+            start: server.start_time_ms,
+            invokedAt: Math.min(invocation.startedAtMs, (_a = prior === null || prior === void 0 ? void 0 : prior.invokedAt) !== null && _a !== void 0 ? _a : Infinity),
+        });
+    }
+    const observations = [];
+    for (const process of processes) {
+        const isAction = process.type === 'BAZEL_ACTION';
+        const ownerPID = isAction ? process.owner_pid : process.pid;
+        const ownerStart = isAction ? process.owner_start_time_ms : process.start_time_ms;
+        if ((process.type !== 'BAZEL_SERVER' && !isAction) || ownerPID === undefined)
+            continue;
+        const owner = matched.get(ownerPID);
+        if (!owner || owner.start !== ownerStart)
+            continue;
+        const { pid, start_time_ms: start, sampled_at_ms: at } = process;
+        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
+            at < Math.max(start, startedAt, owner.invokedAt) ||
+            (isAction && (pid === ownerPID || start < Math.max(owner.start, owner.invokedAt))))
+            continue;
+        // Native action snapshots use null bytes and a compatibility zero when RSS is unavailable.
+        if (isAction && !(0, exports.isNonNegativeNumber)(process.resident_bytes))
+            continue;
+        const rss = (0, exports.isNonNegativeNumber)(process.resident_bytes) ? process.resident_bytes / 1048576 : process.rss_memory_mb;
         if (!(0, exports.isNonNegativeNumber)(rss))
             continue;
         const prior = seen.get(pid);
@@ -185,6 +209,7 @@ function bazelObservations(processes, invocations, startedAt, seen) {
             PID: String(pid),
             RSS: rss,
             ProcessStartTimeMs: start,
+            ...(isAction ? { Kind: 'action', OwnerPID: String(ownerPID), OwnerStartTimeMs: owner.start } : {}),
         });
     }
     return observations;
@@ -308,7 +333,7 @@ function vmFlags(metadata) {
 
 /***/ }),
 
-/***/ 831:
+/***/ 225:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -498,7 +523,7 @@ async function flushOutbox(config, timeoutMs = 15000, transport = new BackendTra
 
 /***/ }),
 
-/***/ 724:
+/***/ 434:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -547,9 +572,9 @@ const path = __importStar(__nccwpck_require__(928));
 const crypto_1 = __nccwpck_require__(982);
 const child_process_1 = __nccwpck_require__(317);
 const readline_1 = __nccwpck_require__(785);
-const daemonitor_codec_1 = __nccwpck_require__(374);
-const daemonitor_outbox_1 = __nccwpck_require__(831);
-const report_1 = __nccwpck_require__(185);
+const daemonitor_codec_1 = __nccwpck_require__(804);
+const daemonitor_outbox_1 = __nccwpck_require__(225);
+const report_1 = __nccwpck_require__(267);
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const MAX_FLAG_FETCH_ATTEMPTS = 5;
 function nativeRequest(socketPath, route, signal) {
@@ -970,7 +995,7 @@ async function runDaemonitor(config) {
 
 /***/ }),
 
-/***/ 341:
+/***/ 691:
 /***/ ((__unused_webpack_module, exports) => {
 
 
@@ -1046,7 +1071,7 @@ function parseOptionalMetric(value) {
 
 /***/ }),
 
-/***/ 185:
+/***/ 267:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
 
@@ -1092,7 +1117,7 @@ exports.buildJsonReport = buildJsonReport;
 exports.generateJsonReport = generateJsonReport;
 exports.generateCsvReport = generateCsvReport;
 const fs = __importStar(__nccwpck_require__(896));
-const log_samples_1 = __nccwpck_require__(341);
+const log_samples_1 = __nccwpck_require__(691);
 const SAMPLE_FIELDS = [
     'Timestamp', 'ElapsedTime', 'PID', 'Name', 'RSS', 'HeapUsed', 'HeapCap',
     'GCTime', 'GCTimeSeconds', 'JITCompiledMethods', 'JITFailedCompilations',
@@ -1368,7 +1393,7 @@ module.exports = require("readline");
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	// This entry module is referenced by other modules so it can't be inlined
-/******/ 	var __webpack_exports__ = __nccwpck_require__(931);
+/******/ 	var __webpack_exports__ = __nccwpck_require__(777);
 /******/ 	module.exports = __webpack_exports__;
 /******/
 /******/ })()
