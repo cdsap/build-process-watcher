@@ -164,6 +164,7 @@
         const maxGap = medianDelta ? medianDelta * 2 : 0;
         const DROP_THRESHOLD = 0.2;
         const MIN_PEAK_MB = 500;
+        const detectBuildEnd = !samples.some(sample => sample.Name === 'Bazel Action');
         const totalRss = [];
         const distribution = [];
         let peakTotal = 0;
@@ -189,7 +190,7 @@
                 }
                 cursors[processKey] = cursor;
 
-                const recentlySeen = list[0]?.Kind !== 'action' && maxGap > 0 && lastSeen[processKey] > 0 && (timestamp - lastSeen[processKey]) <= maxGap;
+                const recentlySeen = list[0]?.Name !== 'Bazel Action' && maxGap > 0 && lastSeen[processKey] > 0 && (timestamp - lastSeen[processKey]) <= maxGap;
                 if (lastKnown[processKey] > 0 && (recentlySeen || lastSeen[processKey] === timestamp)) {
                     total += lastKnown[processKey];
                     included[processKey] = lastKnown[processKey];
@@ -198,7 +199,7 @@
 
             if (total > 0) {
                 peakTotal = Math.max(peakTotal, total);
-                if (buildEndIndex === -1 && peakTotal >= MIN_PEAK_MB && total < DROP_THRESHOLD * peakTotal) {
+                if (detectBuildEnd && buildEndIndex === -1 && peakTotal >= MIN_PEAK_MB && total < DROP_THRESHOLD * peakTotal) {
                     buildEndIndex = i;
                 }
                 totalRss.push(total);
@@ -213,7 +214,7 @@
                 lastDistribution = lines.join('<br>');
                 distribution.push(lastDistribution);
             } else if (peakTotal > 0) {
-                if (buildEndIndex === -1 && peakTotal >= MIN_PEAK_MB) {
+                if (detectBuildEnd && buildEndIndex === -1 && peakTotal >= MIN_PEAK_MB) {
                     buildEndIndex = i;
                 }
                 totalRss.push(null);

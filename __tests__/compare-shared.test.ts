@@ -461,3 +461,19 @@ test('normalizes mixed live and replay observations without inventing heap data'
     'Bazel Action PID:3 (RSS)',
   ]);
 });
+
+
+test('keeps the Bazel server timeline after a large native action exits', () => {
+  const shared = loadShared();
+  const samples = shared.normalizeReportData({
+    bazel_observations: [
+      { Timestamp: 1000, PID: '2', RSS: 100 },
+      { Timestamp: 1000, PID: '3', RSS: 1000, Kind: 'action' },
+      { Timestamp: 2000, PID: '2', RSS: 110 },
+    ],
+  }).samples;
+  const chart = shared.buildReplayData(samples, [1000, 2000]);
+  expect(chart.timestamps).toEqual([1000, 2000]);
+  expect(chart.totalRss).toEqual([1100, 110]);
+  expect(chart.series['Bazel Action|3'].rss).toEqual([1000, null]);
+});
