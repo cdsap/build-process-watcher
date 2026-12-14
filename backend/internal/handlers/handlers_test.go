@@ -840,6 +840,13 @@ func TestActivityAuthIngestJobAndResponse(t *testing.T) {
 			if bazelRec.Code != http.StatusNoContent || scheduled != 1 || len(store.Runs[runID].Samples) != 3 || len(store.StoredProcessInfo) != 0 {
 				t.Fatalf("Bazel ingest=%d scheduled=%d stored samples=%+v metadata=%+v", bazelRec.Code, scheduled, store.Runs[runID].Samples, store.StoredProcessInfo)
 			}
+			actionReq := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(`{"run_id":"activity-run","bazel_observation":{"Timestamp":42000,"ElapsedTime":42,"PID":"43","RSS":32,"ProcessStartTimeMs":41000,"Kind":"action","OwnerPID":"42","OwnerStartTimeMs":1000}}`))
+			actionReq.Header.Set("Authorization", "Bearer "+token)
+			actionRec := httptest.NewRecorder()
+			h.Ingest(actionRec, actionReq)
+			if actionRec.Code != http.StatusNoContent || scheduled != 1 || len(store.Runs[runID].Samples) != 3 || len(store.StoredProcessInfo) != 0 {
+				t.Fatalf("Bazel action ingest=%d scheduled=%d run=%+v", actionRec.Code, scheduled, store.Runs[runID])
+			}
 			jobReq := httptest.NewRequest(http.MethodPost, "/internal/prediction-jobs", strings.NewReader(`{"run_id":"activity-run"}`))
 			jobReq.Header.Set(predictionqueue.JobTokenHeader, "job-secret")
 			jobRec := httptest.NewRecorder()
@@ -856,7 +863,8 @@ func TestActivityAuthIngestJobAndResponse(t *testing.T) {
 			if responseRec.Code != http.StatusOK || len(response.ProcessActivityForecasts) != 2 || response.PredictionTarget != "class_loading" || response.ProcessActivityForecasts[0].Status != "unavailable" || response.ProcessActivityForecasts[0].CreatedAtMs != 21000 || len(response.ProcessActivityForecasts[0].Points) != 0 {
 				t.Fatalf("response=%+v", response)
 			}
-			if len(response.BazelObservations) != 1 || response.BazelObservations[0].PID != "42" || len(response.Samples) != 3 {
+			if len(response.BazelObservations) != 2 || response.BazelObservations[0].PID != "42" ||
+				response.BazelObservations[1].Kind != "action" || response.BazelObservations[1].OwnerPID != "42" || len(response.Samples) != 3 {
 				t.Fatalf("unexpected mixed run response: %+v", response)
 			}
 			for _, forecast := range response.ProcessActivityForecasts {

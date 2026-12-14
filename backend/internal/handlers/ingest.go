@@ -48,7 +48,8 @@ func (h *Handlers) Ingest(w http.ResponseWriter, r *http.Request) {
 		pid, err := strconv.ParseUint(observation.PID, 10, 32)
 		if req.Data != "" || req.ProcessInfo != nil || req.Freshness != nil || req.MetricMeasurements != nil ||
 			err != nil || pid == 0 || observation.ProcessStartTimeMs <= 0 ||
-			observation.Timestamp < observation.ProcessStartTimeMs || observation.ElapsedTime < 0 || observation.RSS < 0 {
+			observation.Timestamp < observation.ProcessStartTimeMs || observation.ElapsedTime < 0 || observation.RSS < 0 ||
+			!validBazelObservationOwner(observation, pid) {
 			http.Error(w, "Invalid Bazel observation", http.StatusBadRequest)
 			return
 		}
@@ -180,4 +181,17 @@ func validMetricMeasurements(value *models.MetricMeasurements) bool {
 		}
 	}
 	return true
+}
+
+func validBazelObservationOwner(observation *models.ProcessObservation, pid uint64) bool {
+	switch observation.Kind {
+	case "":
+		return observation.OwnerPID == "" && observation.OwnerStartTimeMs == 0
+	case "action":
+		owner, err := strconv.ParseUint(observation.OwnerPID, 10, 32)
+		return err == nil && owner > 0 && owner != pid && observation.OwnerStartTimeMs > 0 &&
+			observation.OwnerStartTimeMs <= observation.ProcessStartTimeMs
+	default:
+		return false
+	}
 }

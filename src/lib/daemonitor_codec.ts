@@ -58,6 +58,8 @@ export function resolveCollector(
 export interface NativeProcess {
     project_path?: string;
     bazel_output_base?: string;
+    owner_pid?: number;
+    owner_start_time_ms?: number;
     jvm_sampled_at_ms?: { jit?: number; classes?: number } | null;
     pid: number;
     start_time_ms: number;
@@ -96,6 +98,9 @@ export interface BazelObservation {
     PID: string;
     RSS: number;
     ProcessStartTimeMs: number;
+    Kind?: 'action';
+    OwnerPID?: string;
+    OwnerStartTimeMs?: number;
 }
 
 export function bazelObservations(
@@ -105,7 +110,7 @@ export function bazelObservations(
     seen: Map<number, { start: number; at: number }>
 ): BazelObservation[] {
     const servers = processes.filter(process => process.type === 'BAZEL_SERVER');
-    const observations: BazelObservation[] = [];
+    const matched = new Map<number, { start: number; invokedAt: number }>();
     for (const invocation of invocations) {
         const candidates = servers.filter(server =>
             invocation.workspace && server.project_path === invocation.workspace &&
@@ -113,10 +118,31 @@ export function bazelObservations(
         );
         if (candidates.length !== 1) continue;
         const server = candidates[0];
-        const { pid, start_time_ms: start, sampled_at_ms: at } = server;
+        if (![server.pid, server.start_time_ms, server.sampled_at_ms].every(value => Number.isSafeInteger(value) && value > 0) ||
+            server.sampled_at_ms < Math.max(server.start_time_ms, startedAt, invocation.startedAtMs)) continue;
+        const prior = matched.get(server.pid);
+        matched.set(server.pid, {
+            start: server.start_time_ms,
+            invokedAt: Math.min(invocation.startedAtMs, prior?.invokedAt ?? Infinity),
+        });
+    }
+
+    const observations: BazelObservation[] = [];
+    for (const process of processes) {
+        const isAction = process.type === 'BAZEL_ACTION';
+        const ownerPID = isAction ? process.owner_pid : process.pid;
+        const ownerStart = isAction ? process.owner_start_time_ms : process.start_time_ms;
+        if ((process.type !== 'BAZEL_SERVER' && !isAction) || ownerPID === undefined) continue;
+        const owner = matched.get(ownerPID);
+        if (!owner || owner.start !== ownerStart) continue;
+
+        const { pid, start_time_ms: start, sampled_at_ms: at } = process;
         if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
-            at < Math.max(start, startedAt, invocation.startedAtMs)) continue;
-        const rss = isNonNegativeNumber(server.resident_bytes) ? server.resident_bytes / 1048576 : server.rss_memory_mb;
+            at < Math.max(start, startedAt, owner.invokedAt) ||
+            (isAction && (pid === ownerPID || start < Math.max(owner.start, owner.invokedAt)))) continue;
+        // Native action snapshots use null bytes and a compatibility zero when RSS is unavailable.
+        if (isAction && !isNonNegativeNumber(process.resident_bytes)) continue;
+        const rss = isNonNegativeNumber(process.resident_bytes) ? process.resident_bytes / 1048576 : process.rss_memory_mb;
         if (!isNonNegativeNumber(rss)) continue;
         const prior = seen.get(pid);
         if (prior && (prior.start !== start || prior.at >= at)) continue;
@@ -127,6 +153,7 @@ export function bazelObservations(
             PID: String(pid),
             RSS: rss,
             ProcessStartTimeMs: start,
+            ...(isAction ? { Kind: 'action', OwnerPID: String(ownerPID), OwnerStartTimeMs: owner.start } : {}),
         });
     }
     return observations;

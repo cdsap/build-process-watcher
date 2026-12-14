@@ -1136,7 +1136,7 @@
                     x: rssSeries.x,
                     y: rssSeries.y,
                     type: 'scatter',
-                    mode: 'lines',
+                    mode: def.processName === 'Bazel Action' ? 'lines+markers' : 'lines',
                     name: `${def.processName} PID:${def.pid} (RSS)`,
                     uid: `${uidBase}:rss`,
                     line: { color: def.color, width: 3 },
@@ -1782,7 +1782,7 @@
                 x: timestamps.map(t => new Date(t)),
                 y: rssData,
                 type: 'scatter',
-                mode: 'lines',
+                mode: processName === 'Bazel Action' ? 'lines+markers' : 'lines',
                 name: `${processName} PID:${pid} (RSS)`,
                 line: { color: color, width: 3 },
                 connectgaps: false  // Don't connect across null values
