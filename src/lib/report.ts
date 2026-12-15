@@ -75,10 +75,10 @@ export function loadProcessInfoFromFile(logFile: string): Record<string, { name:
 }
 
 /**
- * Build JSON report payload, merging supplied process metadata when available.
+ * Build JSON report payload without file access, merging supplied process metadata when available.
  */
-export function buildJsonReport(
-    logText: string,
+export function buildReportPayload(
+    logContent: string,
     processInfo: Record<string, { name: string; vm_flags: string[] }>,
     hasGcData: boolean,
     metricRecords?: MetricRecord[]
@@ -111,7 +111,7 @@ export function buildJsonReport(
         values.push(record.metric_measurements);
         byLine.set(key(record.data), values);
     }
-    parseLogSamples(logText).forEach(row => {
+    parseLogSamples(logContent).forEach(row => {
         const elapsedSeconds = parseTimestampSeconds(row.timestamp);
         const gcSecondsValue = hasGcData ? row.gcTimeSeconds : null;
 
@@ -155,6 +155,9 @@ export function buildJsonReport(
     };
 }
 
+// Preserve the existing builder export for callers.
+export { buildReportPayload as buildJsonReport };
+
 /**
  * Generate JSON report from log file, merging vm_flags from process_info when available.
  */
@@ -170,7 +173,7 @@ export function generateJsonReport(logFile: string, outputFile: string, hasGcDat
             } catch { console.warn('Ignoring an incomplete metric measurement record'); }
         }
     }
-    const payload = buildJsonReport(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
+    const payload = buildReportPayload(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
     const bazelFile = logFile + '.bazel.jsonl';
     const observations = fs.existsSync(bazelFile)
         ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
