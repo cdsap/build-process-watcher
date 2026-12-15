@@ -5,6 +5,7 @@ import {
   loadProcessInfoFromFile,
   resolveProcessInfoPath,
   buildJsonReport,
+  buildReportPayload,
   generateJsonReport,
   generateCsvReport,
   parseTimestampSeconds,
@@ -346,7 +347,24 @@ describe('generateJsonReport', () => {
   });
 });
 
-describe('buildJsonReport', () => {
+describe('buildReportPayload', () => {
+  it('preserves compact sample ordering across mixed legacy and extended records', () => {
+    const output = buildReportPayload(
+      'header\n\n' +
+      '0 | 1 | Proc | 10MB | 100MB | 50MB\n' +
+      'malformed\n' +
+      '1 | 1 | Proc | 11MB | 100MB | 51MB | 0s\n' +
+      '2 | 1 | Proc | 12MB | 100MB | 52MB | 0.5s | 42 | 0 | 0 | 0.25s | 100 | 0 | 0.75s\n',
+      {}, true
+    );
+
+    expect(output.samples).toEqual([
+      [0, 0, '1', 'Proc', 50, 10, 100, null, null, null, null, null, null, null, null, null],
+      [1000, 1, '1', 'Proc', 51, 11, 100, 0, 0, null, null, null, null, null, null, null],
+      [2000, 2, '1', 'Proc', 52, 12, 100, 500, 0.5, 42, 0, 0, 250, 100, 0, 750],
+    ]);
+  });
+
   it('merges flags for sampled processes without mutating supplied metadata', () => {
     const processInfo = {
       '1': { name: 'SidecarName', vm_flags: ['-XX:+UseG1GC'] },
@@ -358,7 +376,7 @@ describe('buildJsonReport', () => {
     });
     Object.freeze(processInfo);
 
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       'header\n\n' +
       '0 | 1 | FirstName | 10MB | 100MB | 50MB\n' +
       '5 | 1 | LaterName | 20MB | 100MB | 60MB\n' +
@@ -378,7 +396,7 @@ describe('buildJsonReport', () => {
   });
 
   it('skips exactly two header lines and malformed rows, preserving base metric fallbacks', () => {
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       '0 | 1 | HeaderOne | 1MB | 2MB | 3MB\n' +
       '0 | 2 | HeaderTwo | 1MB | 2MB | 3MB\n' +
       '\nnot-a-row\n1 | 2 | 3\n' +
@@ -395,7 +413,7 @@ describe('buildJsonReport', () => {
   });
 
   it('builds a finished empty report when no samples are present', () => {
-    const output = buildJsonReport('', { '1': { name: 'Unsampled', vm_flags: [] } }, true);
+    const output = buildReportPayload('', { '1': { name: 'Unsampled', vm_flags: [] } }, true);
 
     expect(output.samples).toEqual([]);
     expect(output.process_info).toEqual({});
@@ -403,7 +421,7 @@ describe('buildJsonReport', () => {
   });
 
   it('builds legacy samples with empty vm_flags when process metadata is missing', () => {
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB\n' +
         '\n' +
         '00:00:00 | 999 | SomeProcess | 50.0MB | 256.0MB | 128.0MB\n',
@@ -429,7 +447,7 @@ describe('buildJsonReport', () => {
   });
 
   it.each([true, false])('gates GC data with hasGcData=%s', hasGcData => {
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB | GC_Time_S\n' +
         '\n' +
         '00:00:00 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s\n',
@@ -442,7 +460,7 @@ describe('buildJsonReport', () => {
   });
 
   it.each([true, false])('parses extended JIT and class loading metrics with hasGcData=%s', hasGcData => {
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       'header\n\n' +
       '00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s | 42 | 1 | 2 | 0.456 | 900 | 12 | 0.789\n',
       {}, hasGcData
@@ -465,7 +483,7 @@ describe('buildJsonReport', () => {
   });
 
   it.each([true, false])('preserves zero metrics with hasGcData=%s', hasGcData => {
-    const output = buildJsonReport(
+    const output = buildReportPayload(
       'header\n\n' +
       '0 | 1 | Proc | 0MB | 0MB | 0MB | 0s | 0 | 0 | 0 | 0s | 0 | 0 | 0s\n',
       {}, hasGcData
@@ -479,7 +497,7 @@ describe('buildJsonReport', () => {
 
   it.each(['N/A', '', 'broken', 'Infinity'])(
     'keeps the base sample when optional metrics are unavailable or malformed: %s', value => {
-      const output = buildJsonReport(
+      const output = buildReportPayload(
         'header\n\n' +
         `00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | N/A | ${value} | bad | ${value} | ${value} | 0 | ${value} | broken\n`,
         {}, true
