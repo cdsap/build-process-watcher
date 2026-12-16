@@ -10,6 +10,7 @@ import {
   generateCsvReport,
   parseTimestampSeconds,
   parseProcessInfo,
+  parseReportSample,
 } from '../src/lib/report';
 import { parseLogSample, parseLogSamples } from '../src/lib/log_samples';
 
@@ -445,27 +446,63 @@ describe('buildReportPayload', () => {
       vm_flags: [],
     });
   });
+});
+
+describe('parseReportSample', () => {
+  it.each([6, 7, 14])('converts %s-column records', columnCount => {
+    const suffix = columnCount === 6 ? '' : columnCount === 7
+      ? ' | 0.123s' : ' | 0.123s | 42 | 1 | 2 | 0.456s | 900 | 12 | 0.789s';
+
+    expect(parseReportSample(` 00:00:05 | 1 | Proc | 10.5MB | 100MB | 50MB${suffix} `, true)).toEqual({
+      Timestamp: 5000,
+      ElapsedTime: 5,
+      PID: '1',
+      Name: 'Proc',
+      RSS: 50,
+      HeapUsed: 10.5,
+      HeapCap: 100,
+      GCTime: columnCount >= 7 ? 123 : null,
+      GCTimeSeconds: columnCount >= 7 ? 0.123 : null,
+      JITCompiledMethods: columnCount === 14 ? 42 : null,
+      JITFailedCompilations: columnCount === 14 ? 1 : null,
+      JITInvalidatedCompilations: columnCount === 14 ? 2 : null,
+      JITCompilationTimeMs: columnCount === 14 ? 456 : null,
+      ClassesLoaded: columnCount === 14 ? 900 : null,
+      ClassesUnloaded: columnCount === 14 ? 12 : null,
+      ClassLoadTimeMs: columnCount === 14 ? 789 : null,
+    });
+  });
+
+  it.each([0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 15])('rejects %s-column lines', columnCount => {
+    expect(parseReportSample(Array(columnCount).fill('1').join(' | '), true)).toBeNull();
+  });
+
+  it.each<[string, number]>([
+    ['1.5', 1.5], ['-5', 0], ['invalid', 0],
+  ])('normalizes timestamp %s and missing base metrics', (timestamp, seconds) => {
+    expect(parseReportSample(`${timestamp} | 1 | Proc | bad | N/A | broken`, true)).toMatchObject({
+      Timestamp: seconds * 1000,
+      ElapsedTime: seconds,
+      RSS: 0,
+      HeapUsed: 0,
+      HeapCap: 0,
+    });
+  });
 
   it.each([true, false])('gates GC data with hasGcData=%s', hasGcData => {
-    const output = buildReportPayload(
-      'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB | GC_Time_S\n' +
-        '\n' +
-        '00:00:00 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s\n',
-      {}, hasGcData
+    const sample = parseReportSample(
+      '00:00:00 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s', hasGcData
     );
 
-    const sample = Object.fromEntries(output.sample_fields.map((field: string, index: number) => [field, output.samples[0][index]]));
-    expect(sample.GCTime).toBe(hasGcData ? 123 : null);
-    expect(sample.GCTimeSeconds).toBe(hasGcData ? 0.123 : null);
+    expect(sample?.GCTime).toBe(hasGcData ? 123 : null);
+    expect(sample?.GCTimeSeconds).toBe(hasGcData ? 0.123 : null);
   });
 
   it.each([true, false])('parses extended JIT and class loading metrics with hasGcData=%s', hasGcData => {
-    const output = buildReportPayload(
-      'header\n\n' +
-      '00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s | 42 | 1 | 2 | 0.456 | 900 | 12 | 0.789\n',
-      {}, hasGcData
+    const sample = parseReportSample(
+      '00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | 0.123s | 42 | 1 | 2 | 0.456 | 900 | 12 | 0.789',
+      hasGcData
     );
-    const sample = Object.fromEntries(output.sample_fields.map((field: string, index: number) => [field, output.samples[0][index]]));
 
     expect(sample).toMatchObject({
       Timestamp: 5000,
@@ -483,36 +520,52 @@ describe('buildReportPayload', () => {
   });
 
   it.each([true, false])('preserves zero metrics with hasGcData=%s', hasGcData => {
-    const output = buildReportPayload(
-      'header\n\n' +
-      '0 | 1 | Proc | 0MB | 0MB | 0MB | 0s | 0 | 0 | 0 | 0s | 0 | 0 | 0s\n',
-      {}, hasGcData
+    const sample = parseReportSample(
+      '0 | 1 | Proc | 0MB | 0MB | 0MB | 0s | 0 | 0 | 0 | 0s | 0 | 0 | 0s',
+      hasGcData
     );
 
-    expect(output.samples).toEqual([[
-      0, 0, '1', 'Proc', 0, 0, 0,
-      hasGcData ? 0 : null, hasGcData ? 0 : null, 0, 0, 0, 0, 0, 0, 0,
-    ]]);
+    expect(sample).toEqual({
+      Timestamp: 0, ElapsedTime: 0, PID: '1', Name: 'Proc', RSS: 0, HeapUsed: 0, HeapCap: 0,
+      GCTime: hasGcData ? 0 : null, GCTimeSeconds: hasGcData ? 0 : null,
+      JITCompiledMethods: 0, JITFailedCompilations: 0, JITInvalidatedCompilations: 0,
+      JITCompilationTimeMs: 0, ClassesLoaded: 0, ClassesUnloaded: 0, ClassLoadTimeMs: 0,
+    });
   });
 
   it.each(['N/A', '', 'broken', 'Infinity'])(
     'keeps the base sample when optional metrics are unavailable or malformed: %s', value => {
-      const output = buildReportPayload(
-        'header\n\n' +
-        `00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | N/A | ${value} | bad | ${value} | ${value} | 0 | ${value} | broken\n`,
-        {}, true
+      const sample = parseReportSample(
+        `00:00:05 | 1 | Proc | 10MB | 100MB | 50MB | ${value} | ${value} | bad | ${value} | ${value} | 0 | ${value} | broken`,
+        true
       );
 
-      expect(output.samples).toEqual([[
-        5000, 5, '1', 'Proc', 50, 10, 100,
-        null, null, null, null, null, null, 0, null, null,
-      ]]);
+      expect(sample).toEqual({
+        Timestamp: 5000, ElapsedTime: 5, PID: '1', Name: 'Proc', RSS: 50, HeapUsed: 10, HeapCap: 100,
+        GCTime: value === 'Infinity' ? Infinity : null,
+        GCTimeSeconds: value === 'Infinity' ? Infinity : null,
+        JITCompiledMethods: null, JITFailedCompilations: null, JITInvalidatedCompilations: null,
+        JITCompilationTimeMs: null, ClassesLoaded: 0, ClassesUnloaded: null, ClassLoadTimeMs: null,
+      });
     }
   );
 });
 
 
 describe('metric measurement report compatibility', () => {
+  it('matches whitespace-normalized duplicate rows to measurements in order', () => {
+    const line = '5 | 42 | Proc | 10MB | 100MB | 50MB';
+    const first = { jit_sampled_at_ms: 5100 };
+    const second = { jit_sampled_at_ms: 5200 };
+    const report = buildReportPayload(`header\n\n ${line}\r\n${line}\n`, {}, true, [
+      { data: line.replace(/ /g, ''), metric_measurements: first },
+      { data: line, metric_measurements: second },
+    ]);
+
+    expect(report.sample_fields[16]).toBe('MetricMeasurements');
+    expect(report.samples.map(sample => sample[16])).toEqual([first, second]);
+  });
+
   it('preserves timing records for matching log rows through packed JSON export', () => {
     const line = '00:00:05 | 42 | GradleDaemon | 10MB | 100MB | 50MB | 0s | 20 | 0 | 0 | 1 | 100 | 0 | 1';
     const log = 'Session started\nheader\n' + line + '\n';

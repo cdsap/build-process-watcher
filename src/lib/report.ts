@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import { parseLogSamples, MetricMeasurements, MetricRecord } from './log_samples';
+import { parseLogSample, parseLogSamples, MetricMeasurements, MetricRecord } from './log_samples';
 
 const SAMPLE_FIELDS = [
     'Timestamp', 'ElapsedTime', 'PID', 'Name', 'RSS', 'HeapUsed', 'HeapCap',
@@ -74,6 +74,54 @@ export function loadProcessInfoFromFile(logFile: string): Record<string, { name:
     return {};
 }
 
+export type ReportSample = {
+    MetricMeasurements?: MetricMeasurements;
+    Timestamp: number;
+    ElapsedTime: number;
+    PID: string;
+    Name: string;
+    RSS: number;
+    HeapUsed: number;
+    HeapCap: number;
+    GCTime: number | null;
+    GCTimeSeconds: number | null;
+    JITCompiledMethods: number | null;
+    JITFailedCompilations: number | null;
+    JITInvalidatedCompilations: number | null;
+    JITCompilationTimeMs: number | null;
+    ClassesLoaded: number | null;
+    ClassesUnloaded: number | null;
+    ClassLoadTimeMs: number | null;
+};
+
+/** Convert a supported log row to report metrics without file access. */
+export function parseReportSample(line: string, hasGcData: boolean): ReportSample | null {
+    const row = parseLogSample(line);
+    if (!row) return null;
+
+    const elapsedSeconds = parseTimestampSeconds(row.timestamp);
+    const gcSecondsValue = hasGcData ? row.gcTimeSeconds : null;
+
+    return {
+        Timestamp: Math.max(0, elapsedSeconds * 1000),
+        ElapsedTime: Math.max(0, elapsedSeconds),
+        PID: row.pid,
+        Name: row.name,
+        RSS: Number.isNaN(row.rssMb) ? 0 : row.rssMb,
+        HeapUsed: Number.isNaN(row.heapUsedMb) ? 0 : row.heapUsedMb,
+        HeapCap: Number.isNaN(row.heapCapMb) ? 0 : row.heapCapMb,
+        GCTime: gcSecondsValue !== null ? gcSecondsValue * 1000 : null,
+        GCTimeSeconds: gcSecondsValue,
+        JITCompiledMethods: row.jitCompiledMethods,
+        JITFailedCompilations: row.jitFailedCompilations,
+        JITInvalidatedCompilations: row.jitInvalidatedCompilations,
+        JITCompilationTimeMs: row.jitCompilationTimeSeconds !== null ? row.jitCompilationTimeSeconds * 1000 : null,
+        ClassesLoaded: row.classesLoaded,
+        ClassesUnloaded: row.classesUnloaded,
+        ClassLoadTimeMs: row.classLoadTimeSeconds !== null ? row.classLoadTimeSeconds * 1000 : null
+    };
+}
+
 /**
  * Build JSON report payload without file access, merging supplied process metadata when available.
  */
@@ -83,25 +131,7 @@ export function buildReportPayload(
     hasGcData: boolean,
     metricRecords?: MetricRecord[]
 ) {
-    const samples: Array<{
-        MetricMeasurements?: MetricMeasurements;
-        Timestamp: number;
-        ElapsedTime: number;
-        PID: string;
-        Name: string;
-        RSS: number;
-        HeapUsed: number;
-        HeapCap: number;
-        GCTime: number | null;
-        GCTimeSeconds: number | null;
-        JITCompiledMethods: number | null;
-        JITFailedCompilations: number | null;
-        JITInvalidatedCompilations: number | null;
-        JITCompilationTimeMs: number | null;
-        ClassesLoaded: number | null;
-        ClassesUnloaded: number | null;
-        ClassLoadTimeMs: number | null;
-    }> = [];
+    const samples: ReportSample[] = [];
     const mergedProcessInfo: Record<string, { name: string; vm_flags: string[] }> = {};
 
     const byLine = new Map<string, MetricMeasurements[]>();
@@ -111,36 +141,16 @@ export function buildReportPayload(
         values.push(record.metric_measurements);
         byLine.set(key(record.data), values);
     }
-    parseLogSamples(logContent).forEach(row => {
-        const elapsedSeconds = parseTimestampSeconds(row.timestamp);
-        const gcSecondsValue = hasGcData ? row.gcTimeSeconds : null;
+    logContent.split('\n').slice(2).forEach(line => {
+        const sample = parseReportSample(line, hasGcData);
+        if (!sample) return;
+        if (metricRecords) sample.MetricMeasurements = byLine.get(key(line))?.shift() ?? {};
+        samples.push(sample);
 
-        const line = [row.timestamp, row.pid, row.name, row.raw.heapUsedMb, row.raw.heapCapMb, row.raw.rssMb,
-            ...(row.columnCount >= 7 ? [row.raw.gcTime] : []), ...row.raw.optionalMetrics].join('|');
-        samples.push({
-            ...(metricRecords ? { MetricMeasurements: byLine.get(key(line))?.shift() ?? {} } : {}),
-            Timestamp: Math.max(0, elapsedSeconds * 1000),
-            ElapsedTime: Math.max(0, elapsedSeconds),
-            PID: row.pid,
-            Name: row.name,
-            RSS: Number.isNaN(row.rssMb) ? 0 : row.rssMb,
-            HeapUsed: Number.isNaN(row.heapUsedMb) ? 0 : row.heapUsedMb,
-            HeapCap: Number.isNaN(row.heapCapMb) ? 0 : row.heapCapMb,
-            GCTime: gcSecondsValue !== null ? gcSecondsValue * 1000 : null,
-            GCTimeSeconds: gcSecondsValue,
-            JITCompiledMethods: row.jitCompiledMethods,
-            JITFailedCompilations: row.jitFailedCompilations,
-            JITInvalidatedCompilations: row.jitInvalidatedCompilations,
-            JITCompilationTimeMs: row.jitCompilationTimeSeconds !== null ? row.jitCompilationTimeSeconds * 1000 : null,
-            ClassesLoaded: row.classesLoaded,
-            ClassesUnloaded: row.classesUnloaded,
-            ClassLoadTimeMs: row.classLoadTimeSeconds !== null ? row.classLoadTimeSeconds * 1000 : null
-        });
-
-        if (!mergedProcessInfo[row.pid]) {
-            const fromFile = processInfo[row.pid];
-            mergedProcessInfo[row.pid] = {
-                name: row.name,
+        if (!mergedProcessInfo[sample.PID]) {
+            const fromFile = processInfo[sample.PID];
+            mergedProcessInfo[sample.PID] = {
+                name: sample.Name,
                 vm_flags: fromFile?.vm_flags ?? []
             };
         }
