@@ -302,11 +302,24 @@ describe('generateJsonReport', () => {
 
     const outputText = fs.readFileSync(outputFile, 'utf8');
     const output = JSON.parse(outputText);
-    expect(outputText).toBe(JSON.stringify(buildJsonReport(
-      fs.readFileSync(logFile, 'utf8'),
-      { '12345': { name: 'GradleDaemon', vm_flags: ['-XX:MaxHeapSize=2048m', '-XX:+UseG1GC'] } },
-      false
-    ), null, 2));
+    expect(outputText).toBe(JSON.stringify({
+      sample_fields: [
+        'Timestamp', 'ElapsedTime', 'PID', 'Name', 'RSS', 'HeapUsed', 'HeapCap',
+        'GCTime', 'GCTimeSeconds', 'JITCompiledMethods', 'JITFailedCompilations',
+        'JITInvalidatedCompilations', 'JITCompilationTimeMs', 'ClassesLoaded',
+        'ClassesUnloaded', 'ClassLoadTimeMs',
+      ],
+      samples: [
+        [0, 0, '12345', 'GradleDaemon', 256, 100, 512,
+          null, null, null, null, null, null, null, null, null],
+        [5000, 5, '12345', 'GradleDaemon', 280, 120, 512,
+          null, null, null, null, null, null, null, null, null],
+      ],
+      process_info: {
+        '12345': { name: 'GradleDaemon', vm_flags: ['-XX:MaxHeapSize=2048m', '-XX:+UseG1GC'] },
+      },
+      finished: true,
+    }, null, 2));
     expect(output.finished).toBe(true);
     expect(output.samples).toHaveLength(2);
     expect(output.samples[0]).toEqual([
@@ -349,6 +362,31 @@ describe('generateJsonReport', () => {
 });
 
 describe('buildReportPayload', () => {
+  it.each(['N/A', '', 'broken'])(
+    'preserves null optional metrics in compact samples for unavailable values: %s', value => {
+      const output = buildReportPayload(
+        `header\n\n5 | 1 | Proc | 10MB | 100MB | 50MB | ${Array(8).fill(value).join(' | ')}\n`,
+        {}, true
+      );
+
+      expect(output.samples).toEqual([
+        [5000, 5, '1', 'Proc', 50, 10, 100, null, null, null, null, null, null, null, null, null],
+      ]);
+    }
+  );
+
+  it.each([true, false])('preserves zero metrics and gates GC with hasGcData=%s', hasGcData => {
+    const output = buildReportPayload(
+      'header\n\n0 | 1 | Proc | 0MB | 0MB | 0MB | 0s | 0 | 0 | 0 | 0s | 0 | 0 | 0s\n',
+      {}, hasGcData
+    );
+
+    expect(output.samples).toEqual([
+      [0, 0, '1', 'Proc', 0, 0, 0, hasGcData ? 0 : null, hasGcData ? 0 : null,
+        0, 0, 0, 0, 0, 0, 0],
+    ]);
+  });
+
   it('preserves compact sample ordering across mixed legacy and extended records', () => {
     const output = buildReportPayload(
       'header\n\n' +
