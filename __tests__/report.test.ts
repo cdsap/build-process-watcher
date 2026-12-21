@@ -281,7 +281,7 @@ describe('generateJsonReport', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('generates JSON with samples and process_info', () => {
+  it.each([true, false])('serializes legacy and extended samples with hasGcData=%s', hasGcData => {
     const logFile = path.join(tmpDir, 'build_process_watcher.log');
     const processInfoFile = path.join(tmpDir, 'build_process_watcher.process_info');
     const outputFile = path.join(tmpDir, 'output.json');
@@ -291,14 +291,16 @@ describe('generateJsonReport', () => {
       'Elapsed_Time | PID | Name | Heap_Used_MB | Heap_Capacity_MB | RSS_MB\n' +
         '\n' + // second header line (cleanup skips first 2 lines)
         '00:00:00 | 12345 | GradleDaemon | 100.0MB | 512.0MB | 256.0MB\n' +
-        '00:00:05 | 12345 | GradleDaemon | 120.0MB | 512.0MB | 280.0MB\n'
+        '00:00:05 | 12345 | GradleDaemon | 120.0MB | 512.0MB | 280.0MB\n' +
+        '00:00:06 | 12345 | GradleDaemon | 125MB | 512MB | 285MB | 0.5s\n' +
+        '00:00:07 | 12345 | GradleDaemon | 130MB | 512MB | 290MB | 0.75s | 42 | N/A | 0 | 0.25s | 100 | N/A | 0.125s\n'
     );
     fs.writeFileSync(
       processInfoFile,
       '12345\tGradleDaemon\t["-XX:MaxHeapSize=2048m","-XX:+UseG1GC"]\n'
     );
 
-    generateJsonReport(logFile, outputFile, false);
+    generateJsonReport(logFile, outputFile, hasGcData);
 
     const outputText = fs.readFileSync(outputFile, 'utf8');
     const output = JSON.parse(outputText);
@@ -314,6 +316,10 @@ describe('generateJsonReport', () => {
           null, null, null, null, null, null, null, null, null],
         [5000, 5, '12345', 'GradleDaemon', 280, 120, 512,
           null, null, null, null, null, null, null, null, null],
+        [6000, 6, '12345', 'GradleDaemon', 285, 125, 512,
+          hasGcData ? 500 : null, hasGcData ? 0.5 : null, null, null, null, null, null, null, null],
+        [7000, 7, '12345', 'GradleDaemon', 290, 130, 512,
+          hasGcData ? 750 : null, hasGcData ? 0.75 : null, 42, null, 0, 250, 100, null, 125],
       ],
       process_info: {
         '12345': { name: 'GradleDaemon', vm_flags: ['-XX:MaxHeapSize=2048m', '-XX:+UseG1GC'] },
@@ -321,7 +327,7 @@ describe('generateJsonReport', () => {
       finished: true,
     }, null, 2));
     expect(output.finished).toBe(true);
-    expect(output.samples).toHaveLength(2);
+    expect(output.samples).toHaveLength(4);
     expect(output.samples[0]).toEqual([
       0, 0, '12345', 'GradleDaemon', 256, 100, 512,
       null, null, null, null, null, null, null, null, null,
@@ -387,20 +393,22 @@ describe('buildReportPayload', () => {
     ]);
   });
 
-  it('preserves compact sample ordering across mixed legacy and extended records', () => {
+  it.each([true, false])('preserves mixed compact samples with hasGcData=%s', hasGcData => {
     const output = buildReportPayload(
       'header\n\n' +
       '0 | 1 | Proc | 10MB | 100MB | 50MB\n' +
       'malformed\n' +
       '1 | 1 | Proc | 11MB | 100MB | 51MB | 0s\n' +
       '2 | 1 | Proc | 12MB | 100MB | 52MB | 0.5s | 42 | 0 | 0 | 0.25s | 100 | 0 | 0.75s\n',
-      {}, true
+      {}, hasGcData
     );
 
     expect(output.samples).toEqual([
       [0, 0, '1', 'Proc', 50, 10, 100, null, null, null, null, null, null, null, null, null],
-      [1000, 1, '1', 'Proc', 51, 11, 100, 0, 0, null, null, null, null, null, null, null],
-      [2000, 2, '1', 'Proc', 52, 12, 100, 500, 0.5, 42, 0, 0, 250, 100, 0, 750],
+      [1000, 1, '1', 'Proc', 51, 11, 100, hasGcData ? 0 : null, hasGcData ? 0 : null,
+        null, null, null, null, null, null, null],
+      [2000, 2, '1', 'Proc', 52, 12, 100, hasGcData ? 500 : null, hasGcData ? 0.5 : null,
+        42, 0, 0, 250, 100, 0, 750],
     ]);
   });
 
