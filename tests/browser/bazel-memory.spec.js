@@ -51,6 +51,7 @@ test('finished Bazel run and uploaded replay show server and action RSS', async 
   }));
 
   async function verifyChart(selector) {
+    await expect(page.locator(selector)).toBeVisible();
     await expect.poll(() => page.$eval(selector, chart => (chart.data || []).map(trace => trace.name)))
       .toEqual(['Bazel Server PID:2085 (RSS)', 'Bazel Action PID:2086 (RSS)', 'Total RSS Memory']);
     const actionTrace = await page.locator(selector).evaluate(chart =>
