@@ -1,3 +1,12 @@
+# v0.8.3
+
+## Changed
+
+- Upgraded the bundled collector from Daemonitor 1.4.1 to **Daemonitor 1.5.0** across Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64, updating the pinned archive and binary SHA-256 digests.
+- Public snippets use `cdsap/build-process-watcher@v0.8.3`.
+
+---
+
 # v0.8.2
 
 ## Added

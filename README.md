@@ -11,18 +11,18 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 ## Quick Start
 
-> Snippets use `cdsap/build-process-watcher@v0.8.2`. Published `v0.7.0` does not accept `prediction_mode`, `prediction_target`, or `prediction_throttle_s`. See the [v0.8.2 notes](RELEASE_NOTES.md#v0.8.2). Root action only (`/start` and `/composite` accept only `interval`).
+> Snippets use `cdsap/build-process-watcher@v0.8.3`. Published `v0.7.0` does not accept `prediction_mode`, `prediction_target`, or `prediction_throttle_s`. See the [v0.8.3 notes](RELEASE_NOTES.md#v0.8.3). Root action only (`/start` and `/composite` accept only `interval`).
 
 ### Local Mode (Artifacts Only)
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.2
+- uses: cdsap/build-process-watcher@v0.8.3
 ```
 
 ### Remote Mode (Live 24h Dashboard)
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.2
+- uses: cdsap/build-process-watcher@v0.8.3
   with:
     remote_monitoring: 'true'
 ```
@@ -30,7 +30,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 ### Optional BigQuery Export
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.2
+- uses: cdsap/build-process-watcher@v0.8.3
   with:
     remote_monitoring: 'true'
     export_to_bigquery: 'true'
@@ -39,7 +39,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 ### Timeline Prediction (Experimental)
 
 ```yaml
-- uses: cdsap/build-process-watcher@v0.8.2
+- uses: cdsap/build-process-watcher@v0.8.3
   with:
     prediction_mode: 'predict'
     prediction_throttle_s: '20'
@@ -47,7 +47,7 @@ Monitor Java/Kotlin build processes (`GradleDaemon`, `GradleWorkerMain`, `Kotlin
 
 ### Bazel
 
-On Linux and macOS, Build Process Watcher automatically detects local Bazel server builds when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel monitoring covers RSS only. If the collector reports native Bazel actions with server ownership, each observed action PID has its own RSS trace. Use `daemonitor_bin_dir` with a CLI and Core pair that includes [native-action discovery](https://github.com/cdsap/daemonitor/pull/877) while the bundled collector remains on 1.4.1.
+On Linux and macOS, Build Process Watcher automatically detects local Bazel server builds when `bazel` is on `PATH` before the Action starts. The live dashboard and JSON replay show the server's resident memory (RSS) over time. Bazel monitoring covers RSS only. If the collector reports native Bazel actions with server ownership, each observed action PID has its own RSS trace.
 
 ## Views & Tools
 
@@ -64,7 +64,7 @@ On Linux and macOS, Build Process Watcher automatically detects local Bazel serv
 
 | Input | Description | Default |
 | --- | --- | --- |
-| `collector` | Must be `daemonitor` or empty. Other runners fail. | Daemonitor 1.4.1 on Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64 |
+| `collector` | Must be `daemonitor` or empty. Other runners fail. | Daemonitor 1.5.0 on Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64 |
 | `daemonitor_bin_dir` | Optional directory containing both native Daemonitor executables; otherwise downloaded automatically with SHA-256 verification | — |
 | `daemonitor_source_commit` | Verify a full source commit and binary hashes using `build-info.json` | — |
 | `remote_monitoring` | Enable live cloud dashboard (24-hour retention). Set `BACKEND_URL` / `FRONTEND_URL` env vars for custom hosts. | `false` |
@@ -114,7 +114,7 @@ act -W .github/workflows/test-action-local.yml -j local-mode
 
 ## Collector (Daemonitor)
 
-The Action collects with **Daemonitor 1.4.1** and downloads the verified release archive (`daemonitor-cli` and `daemonitor-cored`) from GitHub Releases into the runner tool cache. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64. Any other runner fails the Action. Pass `daemonitor_bin_dir` only to use a preinstalled pair of those binaries.
+The Action collects with **Daemonitor 1.5.0** and downloads the verified release archive (`daemonitor-cli` and `daemonitor-cored`) from GitHub Releases into the runner tool cache. Supported runners are Linux x64, Linux arm64, macOS x64, macOS arm64, and Windows x64. Any other runner fails the Action. Pass `daemonitor_bin_dir` only to use a preinstalled pair of those binaries.
 
 BPW retains authentication, local reports, backend uploads, and run completion: see [collector setup and compatibility](docs/testing/collector-comparison.md).
 
