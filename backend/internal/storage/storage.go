@@ -183,6 +183,15 @@ func (c *Client) AppendSamples(ctx context.Context, runID string, build SampleBu
 
 // StoreBazelObservation writes only display telemetry. ArrayUnion makes retries idempotent.
 func (c *Client) StoreBazelObservation(ctx context.Context, runID string, observation models.ProcessObservation) error {
+	return c.storeObservationField(ctx, runID, "bazel_observations", observation)
+}
+
+// StoreXcodeObservation writes only display telemetry. ArrayUnion makes retries idempotent.
+func (c *Client) StoreXcodeObservation(ctx context.Context, runID string, observation models.ProcessObservation) error {
+	return c.storeObservationField(ctx, runID, "xcode_observations", observation)
+}
+
+func (c *Client) storeObservationField(ctx context.Context, runID, field string, observation models.ProcessObservation) error {
 	doc := c.firestore.Collection("runs").Doc(runID)
 	now := time.Now()
 	return c.firestore.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
@@ -193,7 +202,7 @@ func (c *Client) StoreBazelObservation(ctx context.Context, runID string, observ
 		fields := map[string]interface{}{
 			"run_id":               runID,
 			"id":                   runID,
-			"bazel_observations":   firestore.ArrayUnion(observation),
+			field:                  firestore.ArrayUnion(observation),
 			"updated_at":           now,
 			"updated_at_timestamp": ToMillis(now),
 		}

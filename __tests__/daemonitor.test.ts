@@ -1,4 +1,4 @@
-import { bazelObservations } from '../src/lib/daemonitor_codec';
+import { bazelObservations, xcodeObservations } from '../src/lib/daemonitor_codec';
 import { resolveCollector, encodeSnapshot, metricRequests, vmFlags, BackendTransport, flushOutbox, DaemonitorConfig } from '../src/lib/daemonitor';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -244,4 +244,23 @@ test('attaches native actions only to the matching Bazel server incarnation', ()
   expect(result.map(entry => entry.PID)).toEqual(['101', '103']);
   expect(result[1]).toMatchObject({ Kind: 'action', OwnerPID: '101', OwnerStartTimeMs: 1000, RSS: 101.5 });
   expect(encodeSnapshot({ processes }, 2000, new Map()).lines).toEqual([]);
+});
+
+test('maps Daemonitor 1.5.0 Xcode processes with optional physical footprint and owner lineage', () => {
+  const build = sample({ pid: 201, type: 'XCODE_BUILD', start_time_ms: 1000, sampled_at_ms: 6000, resident_bytes: 52428800, physical_footprint_bytes: 62914560 });
+  const service = sample({ pid: 202, type: 'XCODE_BUILD_SERVICE', start_time_ms: 1500, sampled_at_ms: 6000, resident_bytes: 209715200, physical_footprint_bytes: 314572800, owner_pid: 201, owner_start_time_ms: 1000 });
+  const compiler = sample({ pid: 203, type: 'XCODE_COMPILER', start_time_ms: 2000, sampled_at_ms: 6000, resident_bytes: 104857600, owner_pid: 202, owner_start_time_ms: 1500 });
+  const tool = sample({ pid: 204, type: 'XCODE_TOOL', start_time_ms: 2500, sampled_at_ms: 6000, resident_bytes: null, rss_memory_mb: 12.5 });
+  const gradle = sample({ pid: 205, type: 'GRADLE_DAEMON' });
+  const seen = new Map();
+  const observations = xcodeObservations([build, service, compiler, tool, gradle], 1000, seen);
+  expect(observations).toEqual([
+    { Timestamp: 6000, ElapsedTime: 5, PID: '201', RSS: 50, PhysicalFootprintMB: 60, ProcessStartTimeMs: 1000, Kind: 'build' },
+    { Timestamp: 6000, ElapsedTime: 5, PID: '202', RSS: 200, PhysicalFootprintMB: 300, ProcessStartTimeMs: 1500, Kind: 'build_service', OwnerPID: '201', OwnerStartTimeMs: 1000 },
+    { Timestamp: 6000, ElapsedTime: 5, PID: '203', RSS: 100, ProcessStartTimeMs: 2000, Kind: 'compiler', OwnerPID: '202', OwnerStartTimeMs: 1500 },
+    { Timestamp: 6000, ElapsedTime: 5, PID: '204', RSS: 12.5, ProcessStartTimeMs: 2500, Kind: 'tool' },
+  ]);
+  expect(xcodeObservations([build, service], 1000, seen)).toEqual([]);
+  expect(xcodeObservations([{ ...build, start_time_ms: 9999, sampled_at_ms: 11000 }], 1000, seen)).toEqual([]);
+  expect(encodeSnapshot({ processes: [build, service, compiler, tool, gradle] }, 1000, new Map()).lines).toHaveLength(1);
 });

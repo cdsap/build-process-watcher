@@ -989,3 +989,68 @@ func TestIngestRejectsInvalidMetricMeasurements(t *testing.T) {
 		})
 	}
 }
+
+func TestIngestStoresXcodeObservationsOutOfSamplesAndPredictions(t *testing.T) {
+	store := newFakeStorage()
+	scheduled := 0
+	h := newTestHandlers(store, nil)
+	h.SetPredictionScheduler(predictionqueue.Func(func(context.Context, string, int, int) error {
+		scheduled++
+		return nil
+	}), "job-secret")
+	const runID = "xcode-run"
+	token, _, err := testAuthn.GenerateToken(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.PredictionModes[runID] = "forecast"
+	body := `{"run_id":"xcode-run","xcode_observation":{"Timestamp":6000,"ElapsedTime":5,"PID":"202","RSS":200,"PhysicalFootprintMB":300,"ProcessStartTimeMs":1500,"Kind":"build_service","OwnerPID":"201","OwnerStartTimeMs":1000}}`
+	req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.Ingest(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(store.StoredSamples) != 0 || len(store.Runs[runID].XcodeObservations) != 1 || scheduled != 0 {
+		t.Fatalf("samples=%d xcode=%d scheduled=%d", len(store.StoredSamples), len(store.Runs[runID].XcodeObservations), scheduled)
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/runs/"+runID, nil)
+	getRec := httptest.NewRecorder()
+	h.GetRun(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+	var resp models.RunResponse
+	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.XcodeObservations) != 1 || resp.XcodeObservations[0].PhysicalFootprintMB == nil || *resp.XcodeObservations[0].PhysicalFootprintMB != 300 {
+		t.Fatalf("unexpected xcode observations: %+v", resp.XcodeObservations)
+	}
+}
+
+func TestIngestRejectsInvalidXcodeObservation(t *testing.T) {
+	for _, tc := range []struct{ name, payload string }{
+		{"invalid_kind", `{"run_id":"x","xcode_observation":{"Timestamp":6000,"ElapsedTime":5,"PID":"202","RSS":10,"ProcessStartTimeMs":1500,"Kind":"unknown"}}`},
+		{"negative_footprint", `{"run_id":"x","xcode_observation":{"Timestamp":6000,"ElapsedTime":5,"PID":"202","RSS":10,"PhysicalFootprintMB":-1,"ProcessStartTimeMs":1500,"Kind":"build_service"}}`},
+		{"mixed_with_bazel", `{"run_id":"x","bazel_observation":{"Timestamp":6000,"ElapsedTime":5,"PID":"101","RSS":10,"ProcessStartTimeMs":1500},"xcode_observation":{"Timestamp":6000,"ElapsedTime":5,"PID":"202","RSS":10,"ProcessStartTimeMs":1500,"Kind":"build_service"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeStorage()
+			h := newTestHandlers(store, nil)
+			token, _, err := testAuthn.GenerateToken("x")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/ingest", strings.NewReader(tc.payload))
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			h.Ingest(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}

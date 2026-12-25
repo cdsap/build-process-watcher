@@ -214988,6 +214988,7 @@ exports.isNonNegativeNumber = exports.NATIVE_PROCESS_NAMES = exports.DAEMONITOR_
 exports.daemonitorSupports = daemonitorSupports;
 exports.daemonitorBinaryNames = daemonitorBinaryNames;
 exports.resolveCollector = resolveCollector;
+exports.xcodeObservations = xcodeObservations;
 exports.bazelObservations = bazelObservations;
 exports.encodeSnapshot = encodeSnapshot;
 exports.metricRequests = metricRequests;
@@ -215031,6 +215032,51 @@ function resolveCollector(value, binDir, platform = process.platform, arch = pro
         fs.accessSync(path.join(absolute, file), fs.constants.X_OK);
     }
     return { kind: 'daemonitor', binDir: absolute };
+}
+const XCODE_PROCESS_KINDS = {
+    XCODE_BUILD: 'build',
+    XCODE_BUILD_SERVICE: 'build_service',
+    XCODE_COMPILER: 'compiler',
+    XCODE_TOOL: 'tool',
+};
+function xcodeObservations(processes, startedAt, seen) {
+    var _a, _b, _c;
+    const observations = [];
+    for (const process of processes) {
+        const kind = XCODE_PROCESS_KINDS[process.type];
+        if (!kind)
+            continue;
+        const { pid, start_time_ms: start, sampled_at_ms: at } = process;
+        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
+            at < Math.max(start, startedAt))
+            continue;
+        const rss = (0, exports.isNonNegativeNumber)(process.resident_bytes) ? process.resident_bytes / 1048576 : process.rss_memory_mb;
+        if (!(0, exports.isNonNegativeNumber)(rss))
+            continue;
+        const prior = seen.get(pid);
+        if (prior && (prior.start !== start || prior.at >= at))
+            continue;
+        seen.set(pid, { start, at });
+        const hasOwner = Number.isSafeInteger(process.owner_pid) &&
+            ((_a = process.owner_pid) !== null && _a !== void 0 ? _a : 0) > 0 &&
+            process.owner_pid !== pid &&
+            Number.isSafeInteger(process.owner_start_time_ms) &&
+            ((_b = process.owner_start_time_ms) !== null && _b !== void 0 ? _b : 0) > 0 &&
+            ((_c = process.owner_start_time_ms) !== null && _c !== void 0 ? _c : 0) <= start;
+        observations.push({
+            Timestamp: at,
+            ElapsedTime: Math.floor((at - startedAt) / 1000),
+            PID: String(pid),
+            RSS: rss,
+            ...((0, exports.isNonNegativeNumber)(process.physical_footprint_bytes)
+                ? { PhysicalFootprintMB: process.physical_footprint_bytes / 1048576 }
+                : {}),
+            ProcessStartTimeMs: start,
+            Kind: kind,
+            ...(hasOwner ? { OwnerPID: String(process.owner_pid), OwnerStartTimeMs: process.owner_start_time_ms } : {}),
+        });
+    }
+    return observations;
 }
 function bazelObservations(processes, invocations, startedAt, seen) {
     var _a;
@@ -215643,6 +215689,7 @@ async function runDaemonitor(config) {
     let sequence = 0;
     const flagState = new Map();
     const bazelSeen = new Map();
+    const xcodeSeen = new Map();
     const invocationFile = path.join(config.stateDir, 'bazel-invocations.jsonl');
     const readInvocations = () => fs.existsSync(invocationFile)
         ? fs.readFileSync(invocationFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
@@ -215677,6 +215724,9 @@ async function runDaemonitor(config) {
     fs.writeFileSync(processInfoFile, '');
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
     fs.writeFileSync(config.logFile + '.bazel.jsonl', '');
+    if (process.platform === 'darwin') {
+        fs.writeFileSync(config.logFile + '.xcode.jsonl', '');
+    }
     const startedAt = Date.now();
     const storeBazelSnapshot = (snapshot) => {
         var _a;
@@ -215685,6 +215735,16 @@ async function runDaemonitor(config) {
         for (const observation of (0, daemonitor_codec_1.bazelObservations)((_a = snapshot.processes) !== null && _a !== void 0 ? _a : [], readInvocations(), startedAt, bazelSeen)) {
             fs.appendFileSync(config.logFile + '.bazel.jsonl', JSON.stringify(observation) + '\n');
             spool({ run_id: config.runId, bazel_observation: observation });
+            samples++;
+        }
+    };
+    const storeXcodeSnapshot = (snapshot) => {
+        var _a;
+        if (process.platform !== 'darwin')
+            return;
+        for (const observation of (0, daemonitor_codec_1.xcodeObservations)((_a = snapshot.processes) !== null && _a !== void 0 ? _a : [], startedAt, xcodeSeen)) {
+            fs.appendFileSync(config.logFile + '.xcode.jsonl', JSON.stringify(observation) + '\n');
+            spool({ run_id: config.runId, xcode_observation: observation });
             samples++;
         }
     };
@@ -215745,6 +215805,7 @@ async function runDaemonitor(config) {
             for await (const line of lines) {
                 const snapshot = JSON.parse(line);
                 storeBazelSnapshot(snapshot);
+                storeXcodeSnapshot(snapshot);
                 snapshot.processes = (_b = (_a = snapshot.processes) === null || _a === void 0 ? void 0 : _a.filter(p => daemonitor_codec_1.NATIVE_PROCESS_NAMES[p.type])) !== null && _b !== void 0 ? _b : [];
                 const raw = {
                     sampled_at_ms: snapshot.sampled_at_ms,
@@ -216343,9 +216404,14 @@ function generateJsonReport(logFile, outputFile, hasGcData) {
     const observations = fs.existsSync(bazelFile)
         ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
         : [];
+    const xcodeFile = logFile + '.xcode.jsonl';
+    const xcodeObservations = fs.existsSync(xcodeFile)
+        ? fs.readFileSync(xcodeFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
     fs.writeFileSync(outputFile, JSON.stringify({
         ...payload,
         ...(observations.length ? { bazel_observations: observations } : {}),
+        ...(xcodeObservations.length ? { xcode_observations: xcodeObservations } : {}),
     }, null, 2));
 }
 function generateCsvReport(logFile, outputFile, hasGcData) {

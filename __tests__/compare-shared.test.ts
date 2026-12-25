@@ -477,3 +477,29 @@ test('keeps the Bazel server timeline after a large native action exits', () => 
   expect(chart.totalRss).toEqual([1100, 110]);
   expect(chart.series['Bazel Action|3'].rss).toEqual([1000, null]);
 });
+
+test('normalizes mixed Gradle and Xcode observations without fabricating heap', () => {
+  const shared = loadShared();
+  const payload = {
+    samples: [{ Timestamp: 1000, PID: '1', Name: 'GradleDaemon', HeapUsed: 10, HeapCap: 20, RSS: 30 }],
+    xcode_observations: [
+      { Timestamp: 2000, PID: '201', RSS: 50, PhysicalFootprintMB: 60, Kind: 'build' },
+      { Timestamp: 2000, PID: '202', RSS: 200, PhysicalFootprintMB: 300, Kind: 'build_service', OwnerPID: '201', OwnerStartTimeMs: 1000 },
+    ],
+  };
+  const live = shared.normalizeReportData(payload);
+  expect(live.samples).toHaveLength(3);
+  expect(live.xcode_observations).toBeUndefined();
+  const replay = shared.parseJsonText(JSON.stringify(shared.compactReportData(live)));
+  expect(replay.samples[2]).toMatchObject({
+    PID: '202',
+    Name: 'Xcode Build Service',
+    BuildSystem: 'xcode',
+    RSS: 200,
+    PhysicalFootprintMB: 300,
+    HeapUsed: null,
+  });
+  const chart = shared.buildReplayData(replay.samples, [1000, 2000]);
+  expect(chart.series['Xcode Build Service|202'].rss).toEqual([null, 200]);
+  expect(chart.series['Xcode Build Service|202'].heap).toEqual([null, null]);
+});

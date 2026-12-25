@@ -60,6 +60,7 @@ export interface NativeProcess {
     bazel_output_base?: string;
     owner_pid?: number;
     owner_start_time_ms?: number;
+    physical_footprint_bytes?: number | null;
     jvm_sampled_at_ms?: { jit?: number; classes?: number } | null;
     pid: number;
     start_time_ms: number;
@@ -101,6 +102,67 @@ export interface BazelObservation {
     Kind?: 'action';
     OwnerPID?: string;
     OwnerStartTimeMs?: number;
+}
+
+export type XcodeObservationKind = 'build' | 'build_service' | 'compiler' | 'tool';
+
+const XCODE_PROCESS_KINDS: Record<string, XcodeObservationKind> = {
+    XCODE_BUILD: 'build',
+    XCODE_BUILD_SERVICE: 'build_service',
+    XCODE_COMPILER: 'compiler',
+    XCODE_TOOL: 'tool',
+};
+
+export interface XcodeObservation {
+    Timestamp: number;
+    ElapsedTime: number;
+    PID: string;
+    RSS: number;
+    PhysicalFootprintMB?: number;
+    ProcessStartTimeMs: number;
+    Kind: XcodeObservationKind;
+    OwnerPID?: string;
+    OwnerStartTimeMs?: number;
+}
+
+export function xcodeObservations(
+    processes: NativeProcess[],
+    startedAt: number,
+    seen: Map<number, { start: number; at: number }>
+): XcodeObservation[] {
+    const observations: XcodeObservation[] = [];
+    for (const process of processes) {
+        const kind = XCODE_PROCESS_KINDS[process.type];
+        if (!kind) continue;
+        const { pid, start_time_ms: start, sampled_at_ms: at } = process;
+        if (![pid, start, at].every(value => Number.isSafeInteger(value) && value > 0) ||
+            at < Math.max(start, startedAt)) continue;
+        const rss = isNonNegativeNumber(process.resident_bytes) ? process.resident_bytes / 1048576 : process.rss_memory_mb;
+        if (!isNonNegativeNumber(rss)) continue;
+        const prior = seen.get(pid);
+        if (prior && (prior.start !== start || prior.at >= at)) continue;
+        seen.set(pid, { start, at });
+        const hasOwner =
+            Number.isSafeInteger(process.owner_pid) &&
+            (process.owner_pid ?? 0) > 0 &&
+            process.owner_pid !== pid &&
+            Number.isSafeInteger(process.owner_start_time_ms) &&
+            (process.owner_start_time_ms ?? 0) > 0 &&
+            (process.owner_start_time_ms ?? 0) <= start;
+        observations.push({
+            Timestamp: at,
+            ElapsedTime: Math.floor((at - startedAt) / 1000),
+            PID: String(pid),
+            RSS: rss,
+            ...(isNonNegativeNumber(process.physical_footprint_bytes)
+                ? { PhysicalFootprintMB: process.physical_footprint_bytes / 1048576 }
+                : {}),
+            ProcessStartTimeMs: start,
+            Kind: kind,
+            ...(hasOwner ? { OwnerPID: String(process.owner_pid), OwnerStartTimeMs: process.owner_start_time_ms } : {}),
+        });
+    }
+    return observations;
 }
 
 export function bazelObservations(
