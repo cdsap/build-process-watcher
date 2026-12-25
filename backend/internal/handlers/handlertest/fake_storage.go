@@ -71,6 +71,14 @@ func (f *FakeStorage) StoreBazelObservation(_ context.Context, runID string, obs
 	return nil
 }
 
+func (f *FakeStorage) StoreXcodeObservation(_ context.Context, runID string, observation models.ProcessObservation) error {
+	if f.Runs[runID] == nil {
+		f.Runs[runID] = &models.RunDoc{RunID: runID, StartTime: time.Now()}
+	}
+	f.Runs[runID].XcodeObservations = append(f.Runs[runID].XcodeObservations, observation)
+	return nil
+}
+
 func (f *FakeStorage) AppendSamples(_ context.Context, runID string, build storage.SampleBuildFunc) (*storage.SampleAppendResult, error) {
 	existing := f.Runs[runID]
 	startTime := time.Now()

@@ -631,3 +631,18 @@ it('keeps reports usable when a metric sidecar ends with an incomplete record', 
     expect(report.samples[0][report.sample_fields.indexOf('MetricMeasurements')]).toEqual({});
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
+
+it('includes xcode_observations sidecar records without modifying JVM sample rows', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bpw-xcode-report-'));
+  const log = path.join(directory, 'metrics.log');
+  const output = path.join(directory, 'report.json');
+  try {
+    fs.writeFileSync(log, 'Session\nheader\n00:00:01 | 42 | GradleDaemon | 1MB | 2MB | 3MB\n');
+    const obs = { Timestamp: 6000, ElapsedTime: 5, PID: '202', RSS: 200, PhysicalFootprintMB: 300, ProcessStartTimeMs: 1500, Kind: 'build_service' };
+    fs.writeFileSync(log + '.xcode.jsonl', JSON.stringify(obs) + '\n');
+    generateJsonReport(log, output, false);
+    const report = JSON.parse(fs.readFileSync(output, 'utf8'));
+    expect(report.samples).toHaveLength(1);
+    expect(report.xcode_observations).toEqual([obs]);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});

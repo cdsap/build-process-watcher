@@ -819,13 +819,28 @@
                 ? samples.map(row => Object.fromEntries(fields.map((field, index) => [field, row[index]])))
                 : [];
         }
-        if (!Array.isArray(raw?.bazel_observations) || !raw.bazel_observations.length) return samples;
-        const observations = raw.bazel_observations.map(observation => ({
-            ...observation,
-            Name: observation.Kind === 'action' ? 'Bazel Action' : 'Bazel Server',
-            BuildSystem: 'bazel',
-        }));
-        return [...samples, ...observations].sort((left, right) => left.Timestamp - right.Timestamp);
+        const xcodeNames = {
+            build: 'Xcode Build',
+            build_service: 'Xcode Build Service',
+            compiler: 'Xcode Compiler',
+            tool: 'Xcode Tool',
+        };
+        const bazelObservations = Array.isArray(raw?.bazel_observations)
+            ? raw.bazel_observations.map(observation => ({
+                ...observation,
+                Name: observation.Kind === 'action' ? 'Bazel Action' : 'Bazel Server',
+                BuildSystem: 'bazel',
+            }))
+            : [];
+        const xcodeObservations = Array.isArray(raw?.xcode_observations)
+            ? raw.xcode_observations.map(observation => ({
+                ...observation,
+                Name: xcodeNames[observation.Kind] || 'Xcode Build Service',
+                BuildSystem: 'xcode',
+            }))
+            : [];
+        if (!bazelObservations.length && !xcodeObservations.length) return samples;
+        return [...samples, ...bazelObservations, ...xcodeObservations].sort((left, right) => left.Timestamp - right.Timestamp);
     }
 
     function compactSamples(samples) {
@@ -846,7 +861,7 @@
     }
 
     function normalizeReportData(raw) {
-        const { bazel_observations, ...report } = raw || {};
+        const { bazel_observations, xcode_observations, ...report } = raw || {};
         return { ...report, samples: expandSamples(raw) };
     }
 

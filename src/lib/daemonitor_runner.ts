@@ -17,6 +17,7 @@ import {
     isNonNegativeNumber,
     metricRequests,
     vmFlags,
+    xcodeObservations,
 } from './daemonitor_codec';
 import {
     BackendTransport,
@@ -224,6 +225,7 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
     let sequence = 0;
     const flagState = new Map<string, { nextAt: number; attempts: number; lastAvailability?: string }>();
     const bazelSeen = new Map<number, { start: number; at: number }>();
+    const xcodeSeen = new Map<number, { start: number; at: number }>();
     const invocationFile = path.join(config.stateDir, 'bazel-invocations.jsonl');
     const readInvocations = () => fs.existsSync(invocationFile)
         ? fs.readFileSync(invocationFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
@@ -261,12 +263,23 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
     fs.writeFileSync(processInfoFile, '');
     fs.writeFileSync(config.logFile + '.measurements.jsonl', '');
     fs.writeFileSync(config.logFile + '.bazel.jsonl', '');
+    if (process.platform === 'darwin') {
+        fs.writeFileSync(config.logFile + '.xcode.jsonl', '');
+    }
     const startedAt = Date.now();
     const storeBazelSnapshot = (snapshot: NativeSnapshot) => {
         if (typeof snapshot.sampled_at_ms === 'number') latestSnapshot = Math.max(latestSnapshot, snapshot.sampled_at_ms);
         for (const observation of bazelObservations(snapshot.processes ?? [], readInvocations(), startedAt, bazelSeen)) {
             fs.appendFileSync(config.logFile + '.bazel.jsonl', JSON.stringify(observation) + '\n');
             spool({ run_id: config.runId, bazel_observation: observation });
+            samples++;
+        }
+    };
+    const storeXcodeSnapshot = (snapshot: NativeSnapshot) => {
+        if (process.platform !== 'darwin') return;
+        for (const observation of xcodeObservations(snapshot.processes ?? [], startedAt, xcodeSeen)) {
+            fs.appendFileSync(config.logFile + '.xcode.jsonl', JSON.stringify(observation) + '\n');
+            spool({ run_id: config.runId, xcode_observation: observation });
             samples++;
         }
     };
@@ -336,6 +349,7 @@ export async function runDaemonitor(config: DaemonitorConfig): Promise<void> {
             for await (const line of lines) {
                 const snapshot = JSON.parse(line) as NativeSnapshot;
                 storeBazelSnapshot(snapshot);
+                storeXcodeSnapshot(snapshot);
                 snapshot.processes = snapshot.processes?.filter(p => NATIVE_PROCESS_NAMES[p.type]) ?? [];
                 const raw = {
                     sampled_at_ms: snapshot.sampled_at_ms,

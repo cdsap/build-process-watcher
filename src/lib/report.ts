@@ -188,9 +188,14 @@ export function generateJsonReport(logFile: string, outputFile: string, hasGcDat
     const observations = fs.existsSync(bazelFile)
         ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
         : [];
+    const xcodeFile = logFile + '.xcode.jsonl';
+    const xcodeObservations = fs.existsSync(xcodeFile)
+        ? fs.readFileSync(xcodeFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
+        : [];
     fs.writeFileSync(outputFile, JSON.stringify({
         ...payload,
         ...(observations.length ? { bazel_observations: observations } : {}),
+        ...(xcodeObservations.length ? { xcode_observations: xcodeObservations } : {}),
     }, null, 2));
 }
 

@@ -194,7 +194,7 @@
         const content = document.getElementById('prediction-panel-content');
         if (!panel || !content) return;
         const hasProcessForecasts = Array.isArray(data?.process_forecasts) && data.process_forecasts.length > 0;
-        const predictionMode = data?.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel')
+        const predictionMode = data?.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel' || sample.BuildSystem === 'xcode')
             ? 'disabled' : data?.prediction_mode;
         const predictionEnabled = predictionMode === 'predict'
             || predictionMode === 'forecast'
@@ -662,7 +662,7 @@
         const formatDur = (s) => s < 60 ? s + 's' : (Math.floor(s / 60) + 'm' + (s % 60 ? ' ' + Math.round(s % 60) + 's' : ''));
         const predictionCheckpoints = BpwPredictionView.normalizeCheckpoints(data.prediction_checkpoints);
         const hasProcessForecasts = Array.isArray(data.process_forecasts) && data.process_forecasts.length > 0;
-        const predictionMode = data.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel')
+        const predictionMode = data.samples?.length && data.samples.every(sample => sample.BuildSystem === 'bazel' || sample.BuildSystem === 'xcode')
             ? 'disabled' : data.prediction_mode;
         const predictionEnabled = predictionMode === 'predict'
             || predictionMode === 'forecast'

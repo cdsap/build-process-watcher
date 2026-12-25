@@ -46,7 +46,7 @@ func (h *Handlers) Ingest(w http.ResponseWriter, r *http.Request) {
 
 	if observation := req.BazelObservation; observation != nil {
 		pid, err := strconv.ParseUint(observation.PID, 10, 32)
-		if req.Data != "" || req.ProcessInfo != nil || req.Freshness != nil || req.MetricMeasurements != nil ||
+		if req.XcodeObservation != nil || req.Data != "" || req.ProcessInfo != nil || req.Freshness != nil || req.MetricMeasurements != nil ||
 			err != nil || pid == 0 || observation.ProcessStartTimeMs <= 0 ||
 			observation.Timestamp < observation.ProcessStartTimeMs || observation.ElapsedTime < 0 || observation.RSS < 0 ||
 			!validBazelObservationOwner(observation, pid) {
@@ -55,6 +55,25 @@ func (h *Handlers) Ingest(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := h.storage.StoreBazelObservation(r.Context(), req.RunID, *observation); err != nil {
 			log.Printf("Failed to store Bazel observation: %v", err)
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	if observation := req.XcodeObservation; observation != nil {
+		pid, err := strconv.ParseUint(observation.PID, 10, 32)
+		if req.Data != "" || req.ProcessInfo != nil || req.Freshness != nil || req.MetricMeasurements != nil ||
+			err != nil || pid == 0 || observation.ProcessStartTimeMs <= 0 ||
+			observation.Timestamp < observation.ProcessStartTimeMs || observation.ElapsedTime < 0 || observation.RSS < 0 ||
+			(observation.PhysicalFootprintMB != nil && *observation.PhysicalFootprintMB < 0) ||
+			!validXcodeObservation(observation, pid) {
+			http.Error(w, "Invalid Xcode observation", http.StatusBadRequest)
+			return
+		}
+		if err := h.storage.StoreXcodeObservation(r.Context(), req.RunID, *observation); err != nil {
+			log.Printf("Failed to store Xcode observation: %v", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -188,6 +207,20 @@ func validBazelObservationOwner(observation *models.ProcessObservation, pid uint
 	case "":
 		return observation.OwnerPID == "" && observation.OwnerStartTimeMs == 0
 	case "action":
+		owner, err := strconv.ParseUint(observation.OwnerPID, 10, 32)
+		return err == nil && owner > 0 && owner != pid && observation.OwnerStartTimeMs > 0 &&
+			observation.OwnerStartTimeMs <= observation.ProcessStartTimeMs
+	default:
+		return false
+	}
+}
+
+func validXcodeObservation(observation *models.ProcessObservation, pid uint64) bool {
+	switch observation.Kind {
+	case "build", "build_service", "compiler", "tool":
+		if observation.OwnerPID == "" && observation.OwnerStartTimeMs == 0 {
+			return true
+		}
 		owner, err := strconv.ParseUint(observation.OwnerPID, 10, 32)
 		return err == nil && owner > 0 && owner != pid && observation.OwnerStartTimeMs > 0 &&
 			observation.OwnerStartTimeMs <= observation.ProcessStartTimeMs
