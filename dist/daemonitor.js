@@ -1113,7 +1113,9 @@ exports.parseTimestampSeconds = parseTimestampSeconds;
 exports.parseProcessInfo = parseProcessInfo;
 exports.resolveProcessInfoPath = resolveProcessInfoPath;
 exports.loadProcessInfoFromFile = loadProcessInfoFromFile;
-exports.buildJsonReport = buildJsonReport;
+exports.parseReportSample = parseReportSample;
+exports.buildReportPayload = buildReportPayload;
+exports.buildJsonReport = buildReportPayload;
 exports.generateJsonReport = generateJsonReport;
 exports.generateCsvReport = generateCsvReport;
 const fs = __importStar(__nccwpck_require__(896));
@@ -1193,10 +1195,36 @@ function loadProcessInfoFromFile(logFile) {
     }
     return {};
 }
+/** Convert a supported log row to report metrics without file access. */
+function parseReportSample(line, hasGcData) {
+    const row = (0, log_samples_1.parseLogSample)(line);
+    if (!row)
+        return null;
+    const elapsedSeconds = parseTimestampSeconds(row.timestamp);
+    const gcSecondsValue = hasGcData ? row.gcTimeSeconds : null;
+    return {
+        Timestamp: Math.max(0, elapsedSeconds * 1000),
+        ElapsedTime: Math.max(0, elapsedSeconds),
+        PID: row.pid,
+        Name: row.name,
+        RSS: Number.isNaN(row.rssMb) ? 0 : row.rssMb,
+        HeapUsed: Number.isNaN(row.heapUsedMb) ? 0 : row.heapUsedMb,
+        HeapCap: Number.isNaN(row.heapCapMb) ? 0 : row.heapCapMb,
+        GCTime: gcSecondsValue !== null ? gcSecondsValue * 1000 : null,
+        GCTimeSeconds: gcSecondsValue,
+        JITCompiledMethods: row.jitCompiledMethods,
+        JITFailedCompilations: row.jitFailedCompilations,
+        JITInvalidatedCompilations: row.jitInvalidatedCompilations,
+        JITCompilationTimeMs: row.jitCompilationTimeSeconds !== null ? row.jitCompilationTimeSeconds * 1000 : null,
+        ClassesLoaded: row.classesLoaded,
+        ClassesUnloaded: row.classesUnloaded,
+        ClassLoadTimeMs: row.classLoadTimeSeconds !== null ? row.classLoadTimeSeconds * 1000 : null
+    };
+}
 /**
- * Build JSON report payload, merging supplied process metadata when available.
+ * Build JSON report payload without file access, merging supplied process metadata when available.
  */
-function buildJsonReport(logText, processInfo, hasGcData, metricRecords) {
+function buildReportPayload(logContent, processInfo, hasGcData, metricRecords) {
     var _a;
     const samples = [];
     const mergedProcessInfo = {};
@@ -1207,35 +1235,18 @@ function buildJsonReport(logText, processInfo, hasGcData, metricRecords) {
         values.push(record.metric_measurements);
         byLine.set(key(record.data), values);
     }
-    (0, log_samples_1.parseLogSamples)(logText).forEach(row => {
+    logContent.split('\n').slice(2).forEach(line => {
         var _a, _b, _c;
-        const elapsedSeconds = parseTimestampSeconds(row.timestamp);
-        const gcSecondsValue = hasGcData ? row.gcTimeSeconds : null;
-        const line = [row.timestamp, row.pid, row.name, row.raw.heapUsedMb, row.raw.heapCapMb, row.raw.rssMb,
-            ...(row.columnCount >= 7 ? [row.raw.gcTime] : []), ...row.raw.optionalMetrics].join('|');
-        samples.push({
-            ...(metricRecords ? { MetricMeasurements: (_b = (_a = byLine.get(key(line))) === null || _a === void 0 ? void 0 : _a.shift()) !== null && _b !== void 0 ? _b : {} } : {}),
-            Timestamp: Math.max(0, elapsedSeconds * 1000),
-            ElapsedTime: Math.max(0, elapsedSeconds),
-            PID: row.pid,
-            Name: row.name,
-            RSS: Number.isNaN(row.rssMb) ? 0 : row.rssMb,
-            HeapUsed: Number.isNaN(row.heapUsedMb) ? 0 : row.heapUsedMb,
-            HeapCap: Number.isNaN(row.heapCapMb) ? 0 : row.heapCapMb,
-            GCTime: gcSecondsValue !== null ? gcSecondsValue * 1000 : null,
-            GCTimeSeconds: gcSecondsValue,
-            JITCompiledMethods: row.jitCompiledMethods,
-            JITFailedCompilations: row.jitFailedCompilations,
-            JITInvalidatedCompilations: row.jitInvalidatedCompilations,
-            JITCompilationTimeMs: row.jitCompilationTimeSeconds !== null ? row.jitCompilationTimeSeconds * 1000 : null,
-            ClassesLoaded: row.classesLoaded,
-            ClassesUnloaded: row.classesUnloaded,
-            ClassLoadTimeMs: row.classLoadTimeSeconds !== null ? row.classLoadTimeSeconds * 1000 : null
-        });
-        if (!mergedProcessInfo[row.pid]) {
-            const fromFile = processInfo[row.pid];
-            mergedProcessInfo[row.pid] = {
-                name: row.name,
+        const sample = parseReportSample(line, hasGcData);
+        if (!sample)
+            return;
+        if (metricRecords)
+            sample.MetricMeasurements = (_b = (_a = byLine.get(key(line))) === null || _a === void 0 ? void 0 : _a.shift()) !== null && _b !== void 0 ? _b : {};
+        samples.push(sample);
+        if (!mergedProcessInfo[sample.PID]) {
+            const fromFile = processInfo[sample.PID];
+            mergedProcessInfo[sample.PID] = {
+                name: sample.Name,
                 vm_flags: (_c = fromFile === null || fromFile === void 0 ? void 0 : fromFile.vm_flags) !== null && _c !== void 0 ? _c : []
             };
         }
@@ -1267,7 +1278,7 @@ function generateJsonReport(logFile, outputFile, hasGcData) {
             }
         }
     }
-    const payload = buildJsonReport(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
+    const payload = buildReportPayload(fs.readFileSync(logFile, 'utf8'), processInfo, hasGcData, records);
     const bazelFile = logFile + '.bazel.jsonl';
     const observations = fs.existsSync(bazelFile)
         ? fs.readFileSync(bazelFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line))
