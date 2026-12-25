@@ -20,7 +20,7 @@ describe('collector selection', () => {
     expect(resolveCollector('', '', 'win32', 'x64')).toEqual({ kind: 'daemonitor' });
     expect(resolveCollector('daemonitor', '', 'linux', 'x64')).toEqual({ kind: 'daemonitor' });
   });
-  it('rejects the shell collector and runners Daemonitor 1.4.1 does not publish', () => {
+  it('rejects the shell collector and runners Daemonitor 1.5.0 does not publish', () => {
     expect(() => resolveCollector('shell', '')).toThrow(/shell collector has been removed/);
     expect(() => resolveCollector('', '', 'win32', 'arm64')).toThrow(/does not support win32-arm64/);
     expect(() => resolveCollector('', '', 'linux', 'ppc64')).toThrow(/does not support linux-ppc64/);

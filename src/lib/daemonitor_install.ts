@@ -6,7 +6,7 @@ import * as core from '@actions/core';
 import { getExecOutput } from '@actions/exec';
 import { daemonitorBinaryNames } from './daemonitor_codec';
 
-export const DAEMONITOR_VERSION = '1.4.1';
+export const DAEMONITOR_VERSION = '1.5.0';
 
 export interface DaemonitorReleaseAsset {
     url: string;
@@ -18,42 +18,42 @@ export interface DaemonitorReleaseAsset {
 export const DAEMONITOR_RELEASES: Record<string, DaemonitorReleaseAsset> = {
     'linux-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-linux-x64.zip`,
-        sha256: '3fa38b7abfd644ff212f08cdbd59f3e09eb882b49f2fbeff8637e45622f3a31b',
+        sha256: '0cb15aee410b77b20c8dfea1511029a529e675d062d10e76b24d16697462184d',
         binaries: {
-            'daemonitor-cli': 'a8d35b8da38c60598367777f43d691e0efa39dda2a9509fa6a68fb695345bfd8',
-            'daemonitor-cored': 'b5b5b6f3a9954972507349d24407657b95991edb6bda90f725da272599a677b5',
+            'daemonitor-cli': '3eeac79861b05782e23e799d1724dc4d568000b2f0548f4dad0a112ad4a77e7d',
+            'daemonitor-cored': '9849eb7b34f312030238c0c7f4327faa47e8f880d33e890c3076dc79a14d5c1b',
         },
     },
     'darwin-arm64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-macos-arm64.zip`,
-        sha256: '0cac27a8ad517436a56bb1ef9a59ad19917dc6e7f48d45e42a5a14af2297c165',
+        sha256: '9624f53d57fed18f066f377971bb3a10ee251183bde5ad1503428b699565ad26',
         binaries: {
-            'daemonitor-cli': '20ec74a676a3aa528245ecde698a794d523d74350552de60aec5781d4bbf69d4',
-            'daemonitor-cored': '407fbd3a1991323019b696a58314e3c997d772bbff0141c98c207ba9454eab9b',
+            'daemonitor-cli': 'e999e79be2ae52ad838520be694e920d9b32b6e007e1774fca65514340302225',
+            'daemonitor-cored': '0934ecacf114048a2b683f603a17f9685a48af5899d0a93b199f1f8846d4e86f',
         },
     },
     'darwin-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-macos-x64.zip`,
-        sha256: '0d124c64f901096bca95cae3e76eee2f903d89331c12b9b7f3e0d87bfb2b7094',
+        sha256: 'cb2dab5a9ba40dc022ee64f7cf6fe731a043a9559180a047360221b2122bfd8b',
         binaries: {
-            'daemonitor-cli': '953ddd867cdb72bffb31b30950a6e3a87a65277bebe109573ef12393af59e289',
-            'daemonitor-cored': 'b29372f47667661aa05a70475166565143f84727149b63038e3598881a58107b',
+            'daemonitor-cli': 'f99e78b23eafe78344bd43a85bc2d1e2e84608a1ec29c174caea63cf8157d64a',
+            'daemonitor-cored': '4cacd0e003e217253a7f32e7a4f064673ee47403e8a0afdfe65b02b7e9e744d',
         },
     },
     'linux-arm64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-linux-arm64.zip`,
-        sha256: '8830ed902d8bdd766342ff7af8573d43eab1b3c31ef9fd4323417ff7d13be85e',
+        sha256: '58298d582640d365fd9c7eb206edf76d6314d782e49cb7adf6790b048bbd6787',
         binaries: {
-            'daemonitor-cli': '911b6a895b10b6479bb74cb6f8968f7e8e59efece50d8083dce74cabdfe4a4dd',
-            'daemonitor-cored': 'c67f1f045d295d68f270a7af0ffee307693e37f9d9975a3aa185cd797f0d3295',
+            'daemonitor-cli': '686b9bef9ff677c590a7e6cd00ecfc9458a852ecb864e47479c50257da06449b',
+            'daemonitor-cored': 'd91f736d80845f2d5445759776980abebe4eb388cb3dd12279f932c520472e64',
         },
     },
     'win32-x64': {
         url: `https://github.com/cdsap/daemonitor/releases/download/v${DAEMONITOR_VERSION}/daemonitor-cli-${DAEMONITOR_VERSION}-windows-x64.zip`,
-        sha256: '904957ca77ba2e2ef87517e60fe160fddd762a7fd549228fc213428a72bf28dc',
+        sha256: '4ab04242ccea1fd3ae8a5454f91f18efb8ae1ba177996c812fa9458c240b9de5',
         binaries: {
-            'daemonitor-cli.exe': 'ff56620941e7a95af62079aeb245c6d796abf17b8d1af0408703b01281683fdc',
-            'daemonitor-cored.exe': '05b263710eb81dbe12a39a2cb97c19b4182c605e8270eebd01be06dca4f1594c',
+            'daemonitor-cli.exe': '7af04f5eb54a8499a39491d7ec5d07c5fe6bb9ce923d61a20d1967fc95a77388',
+            'daemonitor-cored.exe': 'e2f3e9d2487303f1e7994c47c954f1d62e8b0d460a91f198a915565bde417cd7',
         },
     },
 };

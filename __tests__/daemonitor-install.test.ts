@@ -153,7 +153,7 @@ describe('automatic Daemonitor installation', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it('publishes archives for every Daemonitor 1.4.1 CLI platform', () => {
+  it('publishes archives for every Daemonitor 1.5.0 CLI platform', () => {
     expect(Object.keys(DAEMONITOR_RELEASES).sort()).toEqual([
       'darwin-arm64',
       'darwin-x64',

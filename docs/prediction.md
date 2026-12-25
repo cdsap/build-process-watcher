@@ -2,7 +2,7 @@
 
 Prediction is disabled by default and remains an advisory signal for triage, not a guaranteed OOM, timeout, or build-failure outcome. Do not use it as a production decision or reliability guarantee.
 
-Use the root action at `cdsap/build-process-watcher@v0.8.2`. Published `v0.7.0` does not accept these inputs. See the [v0.8.2 notes](../RELEASE_NOTES.md#v0.8.2).
+Use the root action at `cdsap/build-process-watcher@v0.8.3`. Published `v0.7.0` does not accept these inputs. See the [v0.8.3 notes](../RELEASE_NOTES.md#v0.8.3).
 
 ## Mode choice
 
@@ -32,7 +32,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: cdsap/build-process-watcher@v0.8.2
+      - uses: cdsap/build-process-watcher@v0.8.3
         with:
           prediction_mode: forecast
           prediction_target: memory

@@ -87,39 +87,40 @@ describe('public homepage content', () => {
     }
   });
 
-  it('pins every example to v0.8.2 rather than the previous release', () => {
+  it('pins every example to v0.8.3 rather than the previous release', () => {
     const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
     const releaseNotes = fs.readFileSync(path.join(__dirname, '../RELEASE_NOTES.md'), 'utf8');
     for (const doc of [homepage, readme]) {
       const refs = [...doc.matchAll(/uses: cdsap\/build-process-watcher@([^\s<]+)/g)].map(match => match[1]);
       expect(refs.length).toBeGreaterThanOrEqual(4);
-      expect(refs.every(value => value === 'v0.8.2')).toBe(true);
+      expect(refs.every(value => value === 'v0.8.3')).toBe(true);
     }
-    expect(homepage).toContain('Snippets: v0.8.2');
-    expect(releaseNotes).toContain('cdsap/build-process-watcher@v0.8.2');
-    expect(homepage).toContain('RELEASE_NOTES.md#v0.8.2');
+    expect(homepage).toContain('Snippets: v0.8.3');
+    expect(releaseNotes).toContain('cdsap/build-process-watcher@v0.8.3');
+    expect(homepage).toContain('RELEASE_NOTES.md#v0.8.3');
     expect(homepage).toContain('RELEASE_NOTES.md#migration');
     expect(homepage).toContain('docs/prediction.md');
   });
 
-  it('pins README and homepage examples to the same v0.8.2 ref', () => {
+  it('pins README and homepage examples to the same v0.8.3 ref', () => {
     const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
     const refs = (text: string) => [...text.matchAll(/uses: cdsap\/build-process-watcher@([^\s<]+)/g)].map(match => match[1]);
     const homepageRefs = refs(homepage);
     expect(homepageRefs.length).toBeGreaterThan(0);
-    expect(new Set(homepageRefs)).toEqual(new Set(['v0.8.2']));
+    expect(new Set(homepageRefs)).toEqual(new Set(['v0.8.3']));
     expect(new Set(refs(readme))).toEqual(new Set(homepageRefs));
     const notes = fs.readFileSync(path.join(__dirname, '../RELEASE_NOTES.md'), 'utf8');
-    expect(notes).toContain('cdsap/build-process-watcher@v0.8.2');
+    expect(notes).toContain('cdsap/build-process-watcher@v0.8.3');
     const yamlBlocks = [...readme.matchAll(/```yaml\n([\s\S]*?)```/g)].map(match => match[1]);
     expect(yamlBlocks.some(block => block.includes("prediction_mode: 'predict'"))).toBe(true);
     expect(yamlBlocks.some(block => block.includes("export_to_bigquery: 'true'"))).toBe(true);
     expect(yamlBlocks.some(block => block.includes('predictive_reliability'))).toBe(false);
   });
 
-  it('records v0.8.2 as the prepared release and preserves earlier release notes', () => {
+  it('records v0.8.3 as the prepared release and preserves earlier release notes', () => {
     const notes = fs.readFileSync(path.join(__dirname, '../RELEASE_NOTES.md'), 'utf8');
-    expect(notes.startsWith('# v0.8.2\n')).toBe(true);
+    expect(notes.startsWith('# v0.8.3\n')).toBe(true);
+    expect(notes).toContain('# v0.8.2\n');
     expect(notes).toContain('# v0.8.1\n');
     expect(notes).toContain('# v0.8.0\n\nReleased 2026-12-08.');
     expect(notes).toContain('# v0.7.0\n\nReleased 2026-09-30.');
