@@ -161,6 +161,12 @@ describe('automatic Daemonitor installation', () => {
       'linux-x64',
       'win32-x64',
     ]);
+    for (const asset of Object.values(DAEMONITOR_RELEASES)) {
+      expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
+      for (const digest of Object.values(asset.binaries)) {
+        expect(digest).toMatch(/^[a-f0-9]{64}$/);
+      }
+    }
   });
 
   it('rejects unsupported runner architectures cleanly', async () => {

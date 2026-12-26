@@ -37,7 +37,7 @@ export const DAEMONITOR_RELEASES: Record<string, DaemonitorReleaseAsset> = {
         sha256: 'cb2dab5a9ba40dc022ee64f7cf6fe731a043a9559180a047360221b2122bfd8b',
         binaries: {
             'daemonitor-cli': 'f99e78b23eafe78344bd43a85bc2d1e2e84608a1ec29c174caea63cf8157d64a',
-            'daemonitor-cored': '4cacd0e003e217253a7f32e7a4f064673ee47403e8a0afdfe65b02b7e9e744d',
+            'daemonitor-cored': '4cacd0e003e217253a7f32e7a4f064673ee47403e8a0afdfe65b02b7e9e744d3',
         },
     },
     'linux-arm64': {
